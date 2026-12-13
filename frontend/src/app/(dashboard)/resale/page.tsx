@@ -25,7 +25,8 @@ import { ResaleDetailModal } from "@/components/resale/ResaleDetailModal";
 import { SellItemModal } from "@/components/resale/SellItemModal";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch } from "@/lib/api";
-import { downloadCsv, formatDateTime, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { exportInventoryExcel } from "@/lib/reports";
 import { deleteResalePhotoByUrl } from "@/lib/storage";
 import type {
   AccountsResponse,
@@ -182,46 +183,16 @@ export default function ResalePage() {
           <button
             type="button"
             disabled={!resaleRes || resaleRes.items.length === 0}
-            onClick={() => {
+            onClick={async () => {
               if (!resaleRes) return;
-              downloadCsv(
-                `finly-inventario-${currency}.csv`,
-                [
-                  "Producto",
-                  "Estado",
-                  "Cantidad",
-                  "Vendidos",
-                  "En Stock",
-                  "Origen",
-                  "Fecha Compra",
-                  "Compra Total",
-                  "Costo Unitario",
-                  "Costos Extra",
-                  "Capital en Stock",
-                  "Vendido Total",
-                  "Ganancia Neta",
-                  "ROI %",
-                  "Moneda",
-                ],
-                resaleRes.items.map((it) => [
-                  it.name,
-                  it.status,
-                  it.quantity,
-                  it.soldQuantity,
-                  it.remainingQuantity,
-                  it.source ?? "",
-                  formatDateTime(it.purchaseDate),
-                  it.purchasePrice,
-                  it.unitCost,
-                  it.extraCostsTotal,
-                  it.remainingCapitalInStock,
-                  it.salePrice ?? "",
-                  it.netProfit ?? "",
-                  it.roiPercent ?? "",
-                  it.currency,
-                ]),
-              );
-              showToast("Inventario exportado a Excel (CSV).");
+              try {
+                await exportInventoryExcel(resaleRes.items, currency);
+                showToast(
+                  "Inventario y ventas detalladas exportados a Excel real (.xlsx).",
+                );
+              } catch {
+                setError("No se pudo generar el archivo Excel.");
+              }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
           >

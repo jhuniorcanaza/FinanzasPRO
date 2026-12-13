@@ -24,7 +24,8 @@ import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch } from "@/lib/api";
-import { downloadCsv, formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { exportTransactionsExcel } from "@/lib/reports";
 import type {
   AccountsResponse,
   CategoryItem,
@@ -203,24 +204,14 @@ export default function TransactionsPage() {
           <button
             type="button"
             disabled={!txRes || txRes.items.length === 0}
-            onClick={() => {
+            onClick={async () => {
               if (!txRes) return;
-              downloadCsv(
-                `finly-movimientos-${period}.csv`,
-                ["Fecha", "Tipo", "Ámbito", "Descripción", "Categoría", "Cuenta", "Monto", "Moneda", "Notas"],
-                txRes.items.map((t) => [
-                  formatDateTime(t.date),
-                  t.type,
-                  t.scope,
-                  t.description,
-                  t.category?.name ?? "",
-                  t.account.name,
-                  t.amount,
-                  t.currency,
-                  t.notes ?? "",
-                ]),
-              );
-              showToast("Movimientos exportados a Excel (CSV).");
+              try {
+                await exportTransactionsExcel(txRes.items, period);
+                showToast("Movimientos exportados a Excel real (.xlsx).");
+              } catch {
+                setError("No se pudo generar el archivo Excel.");
+              }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
             title="Descargar Excel (CSV)"

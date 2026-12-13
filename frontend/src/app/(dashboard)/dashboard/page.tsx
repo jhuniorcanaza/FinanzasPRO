@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Briefcase,
   CheckCircle2,
+  FileBarChart2,
   Loader2,
   Plus,
   Target,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { UserAvatar } from "@/components/profile/UserAvatar";
+import { ReportsModal } from "@/components/reports/ReportsModal";
 import { AccountIcon } from "@/components/accounts/AccountIcon";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
@@ -55,6 +57,7 @@ export default function DashboardPage() {
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+  const [reportsOpen, setReportsOpen] = useState(false);
 
   const currency = profile?.defaultCurrency ?? "BOB";
   const resaleEnabled = profile?.resaleModuleEnabled !== false;
@@ -111,6 +114,9 @@ export default function DashboardPage() {
     "Bienvenido";
 
   const hasAccounts = (accountsData?.accounts.length ?? 0) > 0;
+  const hasUsdAccounts =
+    accountsData?.accounts.some((a) => !a.isArchived && a.currency === "USD") ??
+    false;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -132,6 +138,14 @@ export default function DashboardPage() {
         <div className="flex flex-wrap gap-2">
           {hasAccounts ? (
             <>
+              <button
+                type="button"
+                onClick={() => setReportsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
+              >
+                <FileBarChart2 className="h-4 w-4 text-emerald-400" />
+                Reportes
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -453,6 +467,17 @@ export default function DashboardPage() {
           window.setTimeout(() => setToast(null), 4000);
           loadDashboard();
           refreshShellStats();
+        }}
+      />
+
+      <ReportsModal
+        open={reportsOpen}
+        profile={profile}
+        hasUsdAccounts={hasUsdAccounts}
+        onClose={() => setReportsOpen(false)}
+        onExported={(msg) => {
+          setToast(msg);
+          window.setTimeout(() => setToast(null), 4500);
         }}
       />
     </div>

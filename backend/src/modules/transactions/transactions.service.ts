@@ -23,9 +23,28 @@ import {
 } from './dto/query-transactions.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 
+const TX_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 20_000,
+};
+
 function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   if (value === null || value === undefined) return 0;
   return Number(Number(value).toFixed(2));
+}
+
+function sanitizeReceiptPath(
+  userId: string,
+  raw?: string | null,
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Security: disallow traversal or cross-user paths; receipts must live under <userId>/
+  if (trimmed.includes('..') || !trimmed.startsWith(`${userId}/`)) {
+    throw new BadRequestException('Ruta de comprobante inválida.');
+  }
+  return trimmed;
 }
 
 function resolveDateRange(
@@ -40,8 +59,18 @@ function resolveDateRange(
 
   if (period === 'custom') {
     const range: { gte?: Date; lte?: Date } = {};
-    if (startDate) range.gte = new Date(startDate);
-    if (endDate) range.lte = new Date(endDate);
+    if (startDate) {
+      const normalizedStart = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+        ? `${startDate}T00:00:00.000Z`
+        : startDate;
+      range.gte = new Date(normalizedStart);
+    }
+    if (endDate) {
+      const normalizedEnd = /^\d{4}-\d{2}-\d{2}$/.test(endDate)
+        ? `${endDate}T23:59:59.999Z`
+        : endDate;
+      range.lte = new Date(normalizedEnd);
+    }
     return Object.keys(range).length > 0 ? range : undefined;
   }
 
@@ -178,6 +207,7 @@ export class TransactionsService {
         currency: tx.currency,
         description: tx.description,
         notes: tx.notes,
+        receiptUrl: tx.receiptUrl,
         date: tx.date,
         accountId: tx.accountId,
         destinationAccountId: tx.destinationAccountId,
@@ -434,10 +464,67 @@ export class TransactionsService {
     };
   }
 
-  async create(userId: string, dto: CreateTransactionDto) {
-    const amount = new Prisma.Decimal(dto.amount);
+  private async evaluateCategoryBudgetAlert(
+    userId: string,
+    categoryId: string | null,
+    currency: Currency,
+    timeZone?: string,
+  ) {
+    if (!categoryId) return null;
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, userId, type: CategoryType.EXPENSE },
+      select: {
+        id: true,
+        name: true,
+        monthlyBudget: true,
+        budgetCurrency: true,
+      },
+    });
+    if (
+      !category ||
+      category.monthlyBudget === null ||
+      category.budgetCurrency !== currency
+    ) {
+      return null;
+    }
 
-    return this.prisma.$transaction(async (tx) => {
+    const monthlyBudget = toNumber(category.monthlyBudget);
+    if (monthlyBudget <= 0) return null;
+
+    const tz = getTimeZoneBoundaries(timeZone);
+    const agg = await this.prisma.transaction.aggregate({
+      where: {
+        userId,
+        categoryId: category.id,
+        type: TransactionType.EXPENSE,
+        scope: TransactionScope.PERSONAL,
+        currency,
+        date: { gte: tz.startOfMonth, lte: tz.endOfMonth },
+      },
+      _sum: { amount: true },
+    });
+
+    const spentThisMonth = toNumber(agg._sum.amount);
+    const usagePercent = Number(((spentThisMonth / monthlyBudget) * 100).toFixed(1));
+    if (usagePercent < 80) return null;
+
+    return {
+      categoryId: category.id,
+      categoryName: category.name,
+      currency,
+      monthlyBudget,
+      spentThisMonth,
+      remainingBudget: Number((monthlyBudget - spentThisMonth).toFixed(2)),
+      usagePercent,
+      status: usagePercent >= 100 ? ('EXCEEDED' as const) : ('WARNING' as const),
+    };
+  }
+
+  async create(userId: string, dto: CreateTransactionDto, timeZone?: string) {
+    const amount = new Prisma.Decimal(dto.amount);
+    const receiptUrl = sanitizeReceiptPath(userId, dto.receiptUrl);
+
+    const result = await this.prisma.$transaction(async (tx) => {
       const account = await tx.account.findFirst({
         where: { id: dto.accountId, userId },
       });
@@ -508,6 +595,7 @@ export class TransactionsService {
           categoryId: dto.categoryId ?? null,
           description: finalDescription,
           notes: dto.notes?.trim() || null,
+          receiptUrl,
           date: dto.date ? new Date(dto.date) : new Date(),
         },
         include: {
@@ -522,12 +610,39 @@ export class TransactionsService {
           amount: toNumber(created.amount),
         },
         accountBalance: toNumber(updatedAccount.currentBalance),
+        currency: account.currency,
       };
-    });
+    }, TX_OPTIONS);
+
+    const budgetAlert =
+      dto.type === 'EXPENSE'
+        ? await this.evaluateCategoryBudgetAlert(
+            userId,
+            dto.categoryId ?? null,
+            result.currency,
+            timeZone,
+          )
+        : null;
+
+    return {
+      transaction: result.transaction,
+      accountBalance: result.accountBalance,
+      budgetAlert,
+    };
   }
 
-  async update(userId: string, id: string, dto: UpdateTransactionDto) {
-    return this.prisma.$transaction(async (tx) => {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateTransactionDto,
+    timeZone?: string,
+  ) {
+    const sanitizedReceipt =
+      dto.receiptUrl !== undefined
+        ? sanitizeReceiptPath(userId, dto.receiptUrl)
+        : undefined;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.transaction.findFirst({
         where: { id, userId },
       });
@@ -658,7 +773,7 @@ export class TransactionsService {
         });
       }
 
-      const updated = await tx.transaction.update({
+      const row = await tx.transaction.update({
         where: { id },
         data: {
           type: newType,
@@ -672,6 +787,9 @@ export class TransactionsService {
           ...(dto.notes !== undefined
             ? { notes: dto.notes ? dto.notes.trim() : null }
             : {}),
+          ...(sanitizedReceipt !== undefined
+            ? { receiptUrl: sanitizedReceipt }
+            : {}),
           ...(dto.date !== undefined ? { date: new Date(dto.date) } : {}),
         },
         include: {
@@ -681,10 +799,25 @@ export class TransactionsService {
       });
 
       return {
-        ...updated,
-        amount: toNumber(updated.amount),
+        ...row,
+        amount: toNumber(row.amount),
       };
-    });
+    }, TX_OPTIONS);
+
+    const budgetAlert =
+      updated.type === TransactionType.EXPENSE
+        ? await this.evaluateCategoryBudgetAlert(
+            userId,
+            updated.categoryId,
+            updated.currency,
+            timeZone,
+          )
+        : null;
+
+    return {
+      ...updated,
+      budgetAlert,
+    };
   }
 
   async remove(userId: string, id: string) {
@@ -735,7 +868,7 @@ export class TransactionsService {
       });
 
       await tx.transaction.delete({ where: { id } });
-      return { deleted: true, id };
-    });
+      return { deleted: true, id, receiptUrl: existing.receiptUrl };
+    }, TX_OPTIONS);
   }
 }

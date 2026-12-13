@@ -52,4 +52,13 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsDateString({}, { message: 'Fecha inválida.' })
   date?: string;
+
+  @ApiPropertyOptional({
+    example: 'user-uuid/1797199999-abc123.jpg',
+    description: 'Ruta privada del comprobante / captura QR en Supabase Storage',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  receiptUrl?: string;
 }

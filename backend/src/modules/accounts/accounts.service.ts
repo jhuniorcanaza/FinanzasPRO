@@ -169,6 +169,7 @@ export class AccountsService {
         currency: tx.currency,
         description: tx.description,
         notes: tx.notes,
+        receiptUrl: tx.receiptUrl,
         date: tx.date,
         account: tx.account,
         destinationAccount: tx.destinationAccount,

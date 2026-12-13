@@ -939,7 +939,11 @@ function buildTransactionsSheet(
       flow.outflow ?? "",
       flow.net,
       curLabel,
-      tx.notes?.trim() ? tx.notes.trim() : "—",
+      tx.notes?.trim()
+        ? `${tx.notes.trim()}${tx.receiptUrl ? " · [Comprobante]" : ""}`
+        : tx.receiptUrl
+          ? "[Comprobante adjunto]"
+          : "—",
     ]);
 
     styleDataRow(row, idx, TX_SPECS);

@@ -1,11 +1,27 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, X } from "lucide-react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Camera,
+  Flame,
+  Loader2,
+  Receipt,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
+import {
+  deleteReceiptPhoto,
+  getReceiptSignedUrl,
+  uploadReceiptPhoto,
+} from "@/lib/storage";
 import type {
   AccountItem,
+  BudgetAlertInfo,
   CategoryItem,
   TransactionItem,
 } from "@/types/finance";
@@ -44,6 +60,8 @@ export function TransactionFormModal({
     [accounts],
   );
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [type, setType] = useState<"INCOME" | "EXPENSE">(initialType);
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -51,6 +69,14 @@ export function TransactionFormModal({
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
   const [dateValue, setDateValue] = useState("");
+
+  // Receipt / QR attachment state
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(
+    null,
+  );
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +91,14 @@ export function TransactionFormModal({
       setDescription(transactionToEdit.description);
       setNotes(transactionToEdit.notes ?? "");
       setDateValue(toLocalDateTimeInput(transactionToEdit.date));
+      const existingReceipt = transactionToEdit.receiptUrl ?? null;
+      setReceiptPath(existingReceipt);
+      setReceiptPreviewUrl(null);
+      if (existingReceipt) {
+        getReceiptSignedUrl(existingReceipt).then((signed) => {
+          if (signed) setReceiptPreviewUrl(signed);
+        });
+      }
     } else {
       setType(initialType);
       setAmount("");
@@ -73,6 +107,8 @@ export function TransactionFormModal({
       setDescription("");
       setNotes("");
       setDateValue(toLocalDateTimeInput());
+      setReceiptPath(null);
+      setReceiptPreviewUrl(null);
     }
   }, [open, transactionToEdit, initialType, initialCategoryId, activeAccounts]);
 
@@ -85,6 +121,53 @@ export function TransactionFormModal({
   const selectedCategory = filteredCategories.find((c) => c.id === categoryId);
   const numericAmount = Number(amount);
   const hasValidAmount = Number.isFinite(numericAmount) && numericAmount > 0;
+
+  // Live budget projection warning while typing
+  const projectedBudgetWarning = useMemo(() => {
+    if (
+      type !== "EXPENSE" ||
+      !selectedCategory ||
+      !selectedAccount ||
+      selectedCategory.monthlyBudget === null ||
+      selectedCategory.budgetCurrency !== selectedAccount.currency
+    ) {
+      return null;
+    }
+
+    const baseSpent = selectedCategory.spentThisMonth;
+    const sameCatEditAdjustment =
+      isEditing &&
+      transactionToEdit &&
+      transactionToEdit.type === "EXPENSE" &&
+      transactionToEdit.categoryId === selectedCategory.id &&
+      transactionToEdit.currency === selectedCategory.budgetCurrency
+        ? transactionToEdit.amount
+        : 0;
+
+    const projected = Math.max(
+      0,
+      baseSpent - sameCatEditAdjustment + (hasValidAmount ? numericAmount : 0),
+    );
+    const limit = selectedCategory.monthlyBudget;
+    const pct = limit > 0 ? Number(((projected / limit) * 100).toFixed(1)) : 0;
+
+    if (pct < 80) return null;
+    return {
+      projected,
+      limit,
+      pct,
+      exceeded: pct >= 100,
+      currency: selectedCategory.budgetCurrency,
+    };
+  }, [
+    type,
+    selectedCategory,
+    selectedAccount,
+    isEditing,
+    transactionToEdit,
+    hasValidAmount,
+    numericAmount,
+  ]);
 
   const availableBalanceForValidation = useMemo(() => {
     if (!selectedAccount) return 0;
@@ -111,6 +194,55 @@ export function TransactionFormModal({
 
   if (!open) return null;
 
+  async function handleReceiptFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingReceipt(true);
+    setError(null);
+    const previousTempPath =
+      receiptPath && receiptPath !== transactionToEdit?.receiptUrl
+        ? receiptPath
+        : null;
+
+    try {
+      const uploadedPath = await uploadReceiptPhoto(file);
+      const signed = await getReceiptSignedUrl(uploadedPath);
+      setReceiptPath(uploadedPath);
+      setReceiptPreviewUrl(signed);
+      if (previousTempPath) {
+        void deleteReceiptPhoto(previousTempPath);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo subir el comprobante.",
+      );
+    } finally {
+      setUploadingReceipt(false);
+    }
+  }
+
+  function handleRemoveReceipt() {
+    if (receiptPath && receiptPath !== transactionToEdit?.receiptUrl) {
+      void deleteReceiptPhoto(receiptPath);
+    }
+    setReceiptPath(null);
+    setReceiptPreviewUrl(null);
+  }
+
+  function formatBudgetAlertSuffix(alert?: BudgetAlertInfo | null): string {
+    if (!alert) return "";
+    const spent = formatMoney(alert.spentThisMonth, alert.currency);
+    const limit = formatMoney(alert.monthlyBudget, alert.currency);
+    if (alert.status === "EXCEEDED") {
+      return ` ⚠️ Presupuesto de ${alert.categoryName} superado (${spent} / ${limit} · ${Math.round(alert.usagePercent)}%).`;
+    }
+    return ` ⚠️ Presupuesto de ${alert.categoryName} al ${Math.round(alert.usagePercent)}% (${spent} / ${limit}).`;
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -134,40 +266,57 @@ export function TransactionFormModal({
     try {
       const isoDate = dateValue ? new Date(dateValue).toISOString() : undefined;
       if (isEditing && transactionToEdit) {
-        await apiFetch(`/transactions/${transactionToEdit.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            type,
-            amount: Number(numericAmount.toFixed(2)),
-            accountId,
-            categoryId: categoryId || null,
-            description:
-              description.trim() ||
-              selectedCategory?.name ||
-              (type === "INCOME" ? "Ingreso" : "Gasto"),
-            notes: notes.trim() || null,
-            ...(isoDate ? { date: isoDate } : {}),
-          }),
-        });
-        onSaved("Movimiento actualizado y saldos recalculados.");
-      } else {
-        await apiFetch("/transactions", {
-          method: "POST",
-          body: JSON.stringify({
-            type,
-            amount: Number(numericAmount.toFixed(2)),
-            accountId,
-            ...(categoryId ? { categoryId } : {}),
-            ...(description.trim() ? { description: description.trim() } : {}),
-            ...(notes.trim() ? { notes: notes.trim() } : {}),
-            ...(isoDate ? { date: isoDate } : {}),
-          }),
-        });
+        const res = await apiFetch<{ budgetAlert?: BudgetAlertInfo | null }>(
+          `/transactions/${transactionToEdit.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              type,
+              amount: Number(numericAmount.toFixed(2)),
+              accountId,
+              categoryId: categoryId || null,
+              description:
+                description.trim() ||
+                selectedCategory?.name ||
+                (type === "INCOME" ? "Ingreso" : "Gasto"),
+              notes: notes.trim() || null,
+              receiptUrl: receiptPath,
+              ...(isoDate ? { date: isoDate } : {}),
+            }),
+          },
+        );
+        // Clean up previous saved receipt if user replaced or removed it
+        if (
+          transactionToEdit.receiptUrl &&
+          transactionToEdit.receiptUrl !== receiptPath
+        ) {
+          void deleteReceiptPhoto(transactionToEdit.receiptUrl);
+        }
         onSaved(
+          `Movimiento actualizado y saldos recalculados.${formatBudgetAlertSuffix(res?.budgetAlert)}`,
+        );
+      } else {
+        const res = await apiFetch<{ budgetAlert?: BudgetAlertInfo | null }>(
+          "/transactions",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              type,
+              amount: Number(numericAmount.toFixed(2)),
+              accountId,
+              ...(categoryId ? { categoryId } : {}),
+              ...(description.trim() ? { description: description.trim() } : {}),
+              ...(notes.trim() ? { notes: notes.trim() } : {}),
+              ...(receiptPath ? { receiptUrl: receiptPath } : {}),
+              ...(isoDate ? { date: isoDate } : {}),
+            }),
+          },
+        );
+        const baseMsg =
           type === "INCOME"
             ? `Ingreso de ${formatMoney(numericAmount, selectedAccount?.currency)} registrado.`
-            : `Gasto de ${formatMoney(numericAmount, selectedAccount?.currency)} registrado.`,
-        );
+            : `Gasto de ${formatMoney(numericAmount, selectedAccount?.currency)} registrado.`;
+        onSaved(`${baseMsg}${formatBudgetAlertSuffix(res?.budgetAlert)}`);
       }
       onClose();
     } catch (err) {
@@ -182,8 +331,8 @@ export function TransactionFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-white">
@@ -312,11 +461,61 @@ export function TransactionFormModal({
                       <CategoryIcon icon={cat.icon} className="h-3.5 w-3.5" />
                     </span>
                     {cat.name}
+                    {cat.monthlyBudget !== null &&
+                      cat.budgetStatus !== "OK" &&
+                      cat.budgetStatus !== "NONE" && (
+                        <span
+                          className={`ml-0.5 h-1.5 w-1.5 rounded-full ${
+                            cat.budgetStatus === "EXCEEDED"
+                              ? "bg-rose-400"
+                              : "bg-amber-400"
+                          }`}
+                        />
+                      )}
                   </button>
                 );
               })}
             </div>
           </div>
+
+          {/* Live monthly category budget alert preview */}
+          {projectedBudgetWarning && selectedCategory && (
+            <div
+              className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+                projectedBudgetWarning.exceeded
+                  ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+              }`}
+            >
+              {projectedBudgetWarning.exceeded ? (
+                <Flame className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              ) : (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              )}
+              <div>
+                <p className="font-semibold">
+                  {projectedBudgetWarning.exceeded
+                    ? `Superarás tu presupuesto mensual de ${selectedCategory.name}`
+                    : `Te acercas al tope mensual de ${selectedCategory.name}`}
+                </p>
+                <p className="mt-0.5 opacity-90">
+                  Con este gasto llevarás{" "}
+                  <strong>
+                    {formatMoney(
+                      projectedBudgetWarning.projected,
+                      projectedBudgetWarning.currency,
+                    )}
+                  </strong>{" "}
+                  de{" "}
+                  {formatMoney(
+                    projectedBudgetWarning.limit,
+                    projectedBudgetWarning.currency,
+                  )}{" "}
+                  ({Math.round(projectedBudgetWarning.pct)}%).
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -366,6 +565,88 @@ export function TransactionFormModal({
             />
           </div>
 
+          {/* Receipt / QR Screenshot Attachment */}
+          <div>
+            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-300">
+              <Receipt className="h-3.5 w-3.5 text-emerald-400" />
+              Comprobante / Captura QR (opcional, privado)
+            </label>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleReceiptFileChange}
+              className="hidden"
+            />
+
+            {receiptPath ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-2.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  {receiptPreviewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={receiptPreviewUrl}
+                      alt="Vista previa comprobante"
+                      className="h-12 w-12 shrink-0 rounded-lg border border-slate-700 object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900">
+                      <Receipt className="h-5 w-5 text-emerald-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-white">
+                      Comprobante adjunto
+                    </p>
+                    <p className="text-[11px] text-emerald-400">
+                      Guardado en bóveda privada
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={uploadingReceipt}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-slate-500 hover:text-white"
+                  >
+                    Cambiar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingReceipt}
+                    onClick={handleRemoveReceipt}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                    title="Quitar comprobante"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={uploadingReceipt}
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-3 text-xs font-medium text-slate-300 transition hover:border-emerald-500/60 hover:text-white disabled:opacity-60"
+              >
+                {uploadingReceipt ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                    Subiendo comprobante privado...
+                  </>
+                ) : (
+                  <>
+                    <Camera className="h-4 w-4 text-emerald-400" />
+                    Adjuntar foto de QR BCP, recibo o factura (máx. 5 MB)
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
           {error && (
             <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
               {error}
@@ -383,7 +664,10 @@ export function TransactionFormModal({
             <button
               type="submit"
               disabled={
-                submitting || insufficientBalance || activeAccounts.length === 0
+                submitting ||
+                uploadingReceipt ||
+                insufficientBalance ||
+                activeAccounts.length === 0
               }
               className={`rounded-lg px-5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 type === "EXPENSE"

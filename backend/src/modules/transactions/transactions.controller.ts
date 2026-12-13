@@ -76,7 +76,7 @@ export class TransactionsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateTransactionDto,
   ) {
-    return this.transactionsService.create(user.id, dto);
+    return this.transactionsService.create(user.id, dto, user.timezone);
   }
 
   @Patch(':id')
@@ -88,7 +88,7 @@ export class TransactionsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateTransactionDto,
   ) {
-    return this.transactionsService.update(user.id, id, dto);
+    return this.transactionsService.update(user.id, id, dto, user.timezone);
   }
 
   @Delete(':id')

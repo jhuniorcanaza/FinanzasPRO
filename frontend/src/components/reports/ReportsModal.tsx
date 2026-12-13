@@ -2,12 +2,20 @@
 
 import { useState } from "react";
 import {
+  CalendarRange,
   FileSpreadsheet,
   FileText,
   Loader2,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import {
+  formatCustomRangeLabel,
+  getDefaultCustomRange,
+  getPresetRange,
+  toEndOfDayIso,
+  toStartOfDayIso,
+} from "@/lib/dateRange";
 import {
   exportExecutivePdfReport,
   exportFullExcelReport,
@@ -17,6 +25,7 @@ import type {
   Currency,
   DebtsResponse,
   GoalsOverviewResponse,
+  PeriodFilter,
   ResaleResponse,
   TransactionsAnalyticsResponse,
   TransactionsResponse,
@@ -31,13 +40,12 @@ interface ReportsModalProps {
   onExported: (message: string) => void;
 }
 
-type ReportPeriod = "today" | "week" | "month" | "all";
-
-const PERIOD_OPTIONS: Array<{ value: ReportPeriod; label: string }> = [
+const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
   { value: "today", label: "Hoy" },
-  { value: "week", label: "Esta semana" },
+  { value: "week", label: "Semana" },
   { value: "month", label: "Este mes" },
-  { value: "all", label: "Todo el historial" },
+  { value: "all", label: "Todo" },
+  { value: "custom", label: "Desde – Hasta" },
 ];
 
 export function ReportsModal({
@@ -47,7 +55,10 @@ export function ReportsModal({
   onClose,
   onExported,
 }: ReportsModalProps) {
-  const [period, setPeriod] = useState<ReportPeriod>("month");
+  const defaultRange = getDefaultCustomRange();
+  const [period, setPeriod] = useState<PeriodFilter>("month");
+  const [customStart, setCustomStart] = useState(defaultRange.start);
+  const [customEnd, setCustomEnd] = useState(defaultRange.end);
   const [currency, setCurrency] = useState<Currency>(
     profile?.defaultCurrency || "BOB",
   );
@@ -64,19 +75,69 @@ export function ReportsModal({
 
   if (!open) return null;
 
-  async function runExport(format: "pdf" | "xlsx") {
-    setBusyFormat(format);
+  function applyPreset(preset: "last7" | "last15" | "lastMonth" | "last90") {
+    const r = getPresetRange(preset);
+    setCustomStart(r.start);
+    setCustomEnd(r.end);
     setError(null);
+  }
+
+  async function runExport(format: "pdf" | "xlsx") {
+    setError(null);
+
+    if (period === "custom") {
+      if (!customStart || !customEnd) {
+        setError("Selecciona ambas fechas (Desde y Hasta).");
+        return;
+      }
+      if (customStart > customEnd) {
+        setError('La fecha "Desde" no puede ser mayor que "Hasta".');
+        return;
+      }
+    }
+
+    setBusyFormat(format);
     try {
+      const txParams = new URLSearchParams();
+      txParams.set("period", period);
+      txParams.set("limit", "1000");
+
+      const analyticsParams = new URLSearchParams();
+      analyticsParams.set("period", period);
+      analyticsParams.set("currency", currency);
+      analyticsParams.set("scope", "PERSONAL");
+
+      if (period === "custom") {
+        const startIso = toStartOfDayIso(customStart);
+        const endIso = toEndOfDayIso(customEnd);
+        if (startIso) {
+          txParams.set("startDate", startIso);
+          analyticsParams.set("startDate", startIso);
+        }
+        if (endIso) {
+          txParams.set("endDate", endIso);
+          analyticsParams.set("endDate", endIso);
+        }
+      }
+
       const [accs, txs, analytics, resale, goals, debts] = await Promise.all([
         apiFetch<AccountsResponse>("/accounts"),
         includeTransactions
           ? apiFetch<TransactionsResponse>(
-              `/transactions?period=${period}&limit=500`,
+              `/transactions?${txParams.toString()}`,
             )
-          : Promise.resolve({ items: [], summary: { income: 0, expense: 0, net: 0, count: 0 } }),
+          : Promise.resolve({
+              items: [],
+              pagination: { total: 0, page: 1, limit: 1000, totalPages: 1 },
+              summary: {
+                count: 0,
+                incomeByCurrency: { BOB: 0, USD: 0 },
+                expenseByCurrency: { BOB: 0, USD: 0 },
+                netByCurrency: { BOB: 0, USD: 0 },
+              },
+            }),
         apiFetch<TransactionsAnalyticsResponse>(
-          `/transactions/analytics?period=${period}&currency=${currency}&scope=PERSONAL`,
+          `/transactions/analytics?${analyticsParams.toString()}`,
         ),
         includeInventory
           ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
@@ -90,7 +151,12 @@ export function ReportsModal({
       ]);
 
       const periodLabel =
-        PERIOD_OPTIONS.find((p) => p.value === period)?.label || "Este mes";
+        period === "custom"
+          ? formatCustomRangeLabel(customStart, customEnd)
+          : PERIOD_OPTIONS.find((p) => p.value === period)?.label || "Este mes";
+      const periodSlug =
+        period === "custom" ? `${customStart}_a_${customEnd}` : period;
+
       const userName =
         profile?.nickname ||
         profile?.fullName ||
@@ -101,7 +167,7 @@ export function ReportsModal({
         userName,
         userEmail: profile?.email || "",
         periodLabel,
-        periodSlug: period,
+        periodSlug,
         currency,
         generatedAt: new Date(),
         accounts: accs.accounts,
@@ -168,22 +234,76 @@ export function ReportsModal({
             <label className="mb-2 block text-xs font-semibold text-slate-300">
               Período de movimientos y gráficos
             </label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {PERIOD_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setPeriod(opt.value)}
-                  className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                  onClick={() => {
+                    setPeriod(opt.value);
+                    setError(null);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
                     period === opt.value
                       ? "border-emerald-500 bg-emerald-500 text-slate-950"
                       : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
                   }`}
                 >
+                  {opt.value === "custom" && (
+                    <CalendarRange className="h-3.5 w-3.5" />
+                  )}
                   {opt.label}
                 </button>
               ))}
             </div>
+
+            {period === "custom" && (
+              <div className="mt-3 space-y-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/70 p-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                      Desde
+                    </label>
+                    <input
+                      type="date"
+                      value={customStart}
+                      max={customEnd || undefined}
+                      onChange={(e) => setCustomStart(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                      Hasta
+                    </label>
+                    <input
+                      type="date"
+                      value={customEnd}
+                      min={customStart || undefined}
+                      onChange={(e) => setCustomEnd(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { key: "last7" as const, label: "Últimos 7 días" },
+                    { key: "last15" as const, label: "Últimos 15 días" },
+                    { key: "lastMonth" as const, label: "Mes pasado" },
+                    { key: "last90" as const, label: "Últimos 90 días" },
+                  ].map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => applyPreset(p.key)}
+                      className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/50 hover:text-white"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Currency picker if USD exists */}
@@ -323,8 +443,7 @@ export function ReportsModal({
                     : "Descargar Excel Real"}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-400">
-                  Libro multi-hoja con columnas separadas y montos listos para
-                  sumar.
+                  Libro multi-hoja con fórmulas automáticas y formato contable.
                 </p>
               </div>
             </button>

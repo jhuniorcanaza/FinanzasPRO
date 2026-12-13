@@ -61,4 +61,14 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsDateString({}, { message: 'Fecha inválida.' })
   date?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Ruta privada del comprobante / captura QR o null para quitarlo',
+  })
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null)
+  @IsString()
+  @MaxLength(500)
+  receiptUrl?: string | null;
 }

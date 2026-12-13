@@ -11,6 +11,7 @@ export type AccountType =
   | "SAVINGS";
 
 export type CategoryType = "INCOME" | "EXPENSE";
+export type BudgetStatus = "NONE" | "OK" | "WARNING" | "EXCEEDED";
 export type PeriodFilter = "today" | "week" | "month" | "all" | "custom";
 export type ResaleStatus = "IN_STOCK" | "IN_REPAIR" | "RESERVED" | "SOLD";
 export type GoalStatus = "ACTIVE" | "COMPLETED" | "PAUSED";
@@ -71,8 +72,25 @@ export interface CategoryItem {
   icon: string;
   color: string;
   isDefault: boolean;
+  monthlyBudget: number | null;
+  budgetCurrency: Currency;
+  spentThisMonth: number;
+  remainingBudget: number | null;
+  budgetUsagePercent: number | null;
+  budgetStatus: BudgetStatus;
   transactionCount: number;
   createdAt?: string;
+}
+
+export interface BudgetAlertInfo {
+  categoryId: string;
+  categoryName: string;
+  currency: Currency;
+  monthlyBudget: number;
+  spentThisMonth: number;
+  remainingBudget: number;
+  usagePercent: number;
+  status: "WARNING" | "EXCEEDED";
 }
 
 export interface AccountTransactionItem {
@@ -91,6 +109,7 @@ export interface AccountTransactionItem {
   currency: Currency;
   description: string;
   notes: string | null;
+  receiptUrl?: string | null;
   date: string;
   direction: "IN" | "OUT";
   account: { id: string; name: string; currency: Currency; color: string };
@@ -119,6 +138,7 @@ export interface TransactionItem {
   currency: Currency;
   description: string;
   notes: string | null;
+  receiptUrl?: string | null;
   date: string;
   accountId: string;
   destinationAccountId: string | null;

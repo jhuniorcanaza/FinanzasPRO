@@ -5,6 +5,7 @@
    ========================================================================== */
 
 :root {
+  color-scheme: light;
   --bg-page: #f6f8fb;
   --bg-card: #ffffff;
   --bg-inset: #f8fafc;
@@ -21,6 +22,7 @@
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
   --bg-page: #0b0f17;
   --bg-card: #121826;
   --bg-inset: #0a0f1a;

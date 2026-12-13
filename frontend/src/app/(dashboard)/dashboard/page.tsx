@@ -11,6 +11,7 @@ import {
   FileBarChart2,
   Loader2,
   Plus,
+  Receipt,
   Target,
   TrendingDown,
   TrendingUp,
@@ -20,8 +21,10 @@ import { useUserProfile } from "@/components/UserProfileContext";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { ReportsModal } from "@/components/reports/ReportsModal";
 import { AccountIcon } from "@/components/accounts/AccountIcon";
+import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCard";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
+import { ReceiptLightboxModal } from "@/components/transactions/ReceiptLightboxModal";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { apiFetch } from "@/lib/api";
 import {
@@ -58,6 +61,11 @@ export default function DashboardPage() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
   const [reportsOpen, setReportsOpen] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{
+    path: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
 
   const currency = profile?.defaultCurrency ?? "BOB";
   const resaleEnabled = profile?.resaleModuleEnabled !== false;
@@ -303,6 +311,14 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {/* Monthly Category Budgets with Traffic-Light Alerts */}
+      <CategoryBudgetsCard
+        categories={categories}
+        currency={currency}
+        privacyMode={privacyMode}
+        showManageLink
+      />
+
       {/* Charts */}
       <ExpenseChartsPanel analytics={analytics} />
 
@@ -436,18 +452,36 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 text-sm font-bold ${
-                        isTransfer
-                          ? "text-sky-300"
-                          : isIncome
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                      }`}
-                    >
-                      {isTransfer ? "" : isIncome ? "+" : "-"}
-                      {formatMoney(tx.amount, tx.currency)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {tx.receiptUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewingReceipt({
+                              path: tx.receiptUrl!,
+                              title: tx.description,
+                              subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
+                            })
+                          }
+                          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-1.5 text-emerald-400 transition hover:bg-emerald-500/20"
+                          title="Ver comprobante / QR"
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <span
+                        className={`text-sm font-bold ${
+                          isTransfer
+                            ? "text-sky-300"
+                            : isIncome
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                        }`}
+                      >
+                        {isTransfer ? "" : isIncome ? "+" : "-"}
+                        {formatMoney(tx.amount, tx.currency)}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -464,7 +498,7 @@ export default function DashboardPage() {
         onClose={() => setTxModalOpen(false)}
         onSaved={(msg) => {
           setToast(msg);
-          window.setTimeout(() => setToast(null), 4000);
+          window.setTimeout(() => setToast(null), 6000);
           loadDashboard();
           refreshShellStats();
         }}
@@ -479,6 +513,13 @@ export default function DashboardPage() {
           setToast(msg);
           window.setTimeout(() => setToast(null), 4500);
         }}
+      />
+
+      <ReceiptLightboxModal
+        receiptPath={viewingReceipt?.path ?? null}
+        title={viewingReceipt?.title}
+        subtitle={viewingReceipt?.subtitle}
+        onClose={() => setViewingReceipt(null)}
       />
     </div>
   );

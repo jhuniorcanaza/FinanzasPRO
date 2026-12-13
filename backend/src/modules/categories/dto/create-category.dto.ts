@@ -1,13 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { CategoryType } from '@prisma/client';
+import { CategoryType, Currency } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsHexColor,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateCategoryDto {
@@ -32,4 +36,24 @@ export class CreateCategoryDto {
   @IsString()
   @MaxLength(30)
   icon?: string;
+
+  @ApiPropertyOptional({
+    example: 250,
+    nullable: true,
+    description: 'Tope máximo mensual para categorías de gasto (opcional)',
+  })
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null)
+  @Type(() => Number)
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'El presupuesto mensual debe ser un número válido (máx. 2 decimales).' },
+  )
+  @Min(0.01, { message: 'El presupuesto mensual debe ser mayor a 0.' })
+  monthlyBudget?: number | null;
+
+  @ApiPropertyOptional({ enum: Currency, example: Currency.BOB })
+  @IsOptional()
+  @IsEnum(Currency, { message: 'Moneda de presupuesto inválida.' })
+  budgetCurrency?: Currency;
 }

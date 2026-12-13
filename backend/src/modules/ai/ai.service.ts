@@ -283,7 +283,13 @@ export class AiService {
       this.prisma.category.findMany({
         where: { userId: user.id },
         orderBy: [{ type: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, type: true },
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          monthlyBudget: true,
+          budgetCurrency: true,
+        },
       }),
       this.prisma.transaction.findMany({
         where: {
@@ -339,6 +345,23 @@ export class AiService {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 8)
       .map(([name, total]) => ({ name, total }));
+
+    const categoryBudgets = categories
+      .filter((c) => c.monthlyBudget !== null)
+      .map((c) => {
+        const limit = toNumber(c.monthlyBudget);
+        const spent = categorySpend.get(c.name) ?? 0;
+        const pct = limit > 0 ? Number(((spent / limit) * 100).toFixed(1)) : 0;
+        return {
+          name: c.name,
+          monthlyBudget: limit,
+          spentThisMonth: spent,
+          remaining: Number((limit - spent).toFixed(2)),
+          usagePercent: pct,
+          status: pct >= 100 ? 'EXCEEDED' : pct >= 80 ? 'WARNING' : 'OK',
+          currency: c.budgetCurrency,
+        };
+      });
 
     const debtsSummary = openDebts.map((d) => ({
       personName: d.personName,
@@ -401,6 +424,7 @@ export class AiService {
           spentThisMonth: Number(spentMonth.toFixed(2)),
           incomeThisMonth: Number(incomeMonth.toFixed(2)),
           topCategoriesMonth,
+          categoryBudgets,
         },
         openDebts: debtsSummary,
         goalsAndDailyLimit: goalsOverview

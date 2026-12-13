@@ -6,11 +6,13 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CalendarRange,
   CheckCircle2,
   Download,
   Loader2,
   Pencil,
   Plus,
+  Receipt,
   Search,
   Tags,
   Trash2,
@@ -19,13 +21,23 @@ import {
   Wallet,
 } from "lucide-react";
 import { CategoriesModal } from "@/components/transactions/CategoriesModal";
+import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCard";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
+import { ReceiptLightboxModal } from "@/components/transactions/ReceiptLightboxModal";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch } from "@/lib/api";
+import {
+  formatCustomRangeLabel,
+  getDefaultCustomRange,
+  getPresetRange,
+  toEndOfDayIso,
+  toStartOfDayIso,
+} from "@/lib/dateRange";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { exportTransactionsExcel } from "@/lib/reports";
+import { deleteReceiptPhoto } from "@/lib/storage";
 import type {
   AccountsResponse,
   CategoryItem,
@@ -41,6 +53,7 @@ const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
   { value: "week", label: "Semana" },
   { value: "month", label: "Este mes" },
   { value: "all", label: "Todo" },
+  { value: "custom", label: "Desde – Hasta" },
 ];
 
 const SCOPE_OPTIONS: Array<{
@@ -55,7 +68,10 @@ const SCOPE_OPTIONS: Array<{
 
 export default function TransactionsPage() {
   const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const defaultRange = useMemo(() => getDefaultCustomRange(), []);
   const [period, setPeriod] = useState<PeriodFilter>("month");
+  const [customStart, setCustomStart] = useState(defaultRange.start);
+  const [customEnd, setCustomEnd] = useState(defaultRange.end);
   const [scope, setScope] = useState<"ALL" | "PERSONAL" | "RESALE" | "TRANSFER">("ALL");
   const [accountFilter, setAccountFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -63,6 +79,11 @@ export default function TransactionsPage() {
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [search, setSearch] = useState("");
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState<{
+    path: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
 
   const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -89,7 +110,7 @@ export default function TransactionsPage() {
     setToast(message);
     window.setTimeout(() => {
       setToast((current) => (current === message ? null : current));
-    }, 4500);
+    }, 6000);
   }, []);
 
   const loadMeta = useCallback(async () => {
@@ -102,6 +123,11 @@ export default function TransactionsPage() {
   }, []);
 
   const loadTransactions = useCallback(async () => {
+    if (period === "custom" && customStart && customEnd && customStart > customEnd) {
+      setError('La fecha "Desde" no puede ser mayor que "Hasta".');
+      return;
+    }
+
     const params = new URLSearchParams();
     params.set("period", period);
     params.set("scope", scope);
@@ -116,6 +142,19 @@ export default function TransactionsPage() {
     analyticsParams.set("currency", currency);
     analyticsParams.set("scope", "PERSONAL");
 
+    if (period === "custom") {
+      const startIso = toStartOfDayIso(customStart);
+      const endIso = toEndOfDayIso(customEnd);
+      if (startIso) {
+        params.set("startDate", startIso);
+        analyticsParams.set("startDate", startIso);
+      }
+      if (endIso) {
+        params.set("endDate", endIso);
+        analyticsParams.set("endDate", endIso);
+      }
+    }
+
     const [list, stats] = await Promise.all([
       apiFetch<TransactionsResponse>(`/transactions?${params.toString()}`),
       apiFetch<TransactionsAnalyticsResponse>(
@@ -124,7 +163,17 @@ export default function TransactionsPage() {
     ]);
     setTxRes(list);
     setAnalytics(stats);
-  }, [period, scope, accountFilter, categoryFilter, typeFilter, search, currency]);
+  }, [
+    period,
+    customStart,
+    customEnd,
+    scope,
+    accountFilter,
+    categoryFilter,
+    typeFilter,
+    search,
+    currency,
+  ]);
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -150,6 +199,9 @@ export default function TransactionsPage() {
     setError(null);
     try {
       await apiFetch(`/transactions/${tx.id}`, { method: "DELETE" });
+      if (tx.receiptUrl) {
+        void deleteReceiptPhoto(tx.receiptUrl);
+      }
       setConfirmDeleteId(null);
       showToast("Movimiento eliminado y saldo restaurado en tu cuenta.");
       await Promise.all([loadAll(), refreshShellStats()]);
@@ -220,6 +272,12 @@ export default function TransactionsPage() {
                   if (categoryFilter) params.set("categoryId", categoryFilter);
                   if (typeFilter) params.set("type", typeFilter);
                   if (search.trim()) params.set("search", search.trim());
+                  if (period === "custom") {
+                    const startIso = toStartOfDayIso(customStart);
+                    const endIso = toEndOfDayIso(customEnd);
+                    if (startIso) params.set("startDate", startIso);
+                    if (endIso) params.set("endDate", endIso);
+                  }
                   const full = await apiFetch<TransactionsResponse>(
                     `/transactions?${params.toString()}`,
                   );
@@ -227,8 +285,12 @@ export default function TransactionsPage() {
                 }
 
                 const periodLabel =
-                  PERIOD_OPTIONS.find((p) => p.value === period)?.label ||
-                  period;
+                  period === "custom"
+                    ? formatCustomRangeLabel(customStart, customEnd)
+                    : PERIOD_OPTIONS.find((p) => p.value === period)?.label ||
+                      period;
+                const exportSlug =
+                  period === "custom" ? `${customStart}_a_${customEnd}` : period;
                 const activeFilters: string[] = [];
                 if (scope !== "ALL") {
                   const sLabel =
@@ -257,7 +319,7 @@ export default function TransactionsPage() {
                   profile?.email?.split("@")[0] ||
                   undefined;
 
-                await exportTransactionsExcel(itemsToExport, period, {
+                await exportTransactionsExcel(itemsToExport, exportSlug, {
                   periodLabel,
                   filterSummary:
                     activeFilters.length > 0
@@ -367,41 +429,110 @@ export default function TransactionsPage() {
         </div>
       )}
 
-      {/* Period & Currency bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
-          {PERIOD_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setPeriod(opt.value)}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                period === opt.value
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+      {/* Compact monthly budget alerts banner (>= 80% or >= 100%) */}
+      {!loading && (
+        <CategoryBudgetsCard
+          compact
+          categories={categories}
+          currency={currency}
+          privacyMode={privacyMode}
+        />
+      )}
 
-        {hasUsdAccounts && (
-          <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
-            {(["BOB", "USD"] as Currency[]).map((cur) => (
+      {/* Period & Currency bar */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap rounded-xl border border-slate-800 bg-[#121826] p-1">
+            {PERIOD_OPTIONS.map((opt) => (
               <button
-                key={cur}
+                key={opt.value}
                 type="button"
-                onClick={() => setCurrency(cur)}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                  currency === cur
-                    ? "bg-sky-500 text-slate-950"
+                onClick={() => setPeriod(opt.value)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  period === opt.value
+                    ? "bg-emerald-500 text-slate-950"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                {cur === "BOB" ? "Bs" : "USD"}
+                {opt.value === "custom" && (
+                  <CalendarRange className="h-3.5 w-3.5" />
+                )}
+                {opt.label}
               </button>
             ))}
+          </div>
+
+          {hasUsdAccounts && (
+            <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
+              {(["BOB", "USD"] as Currency[]).map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setCurrency(cur)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    currency === cur
+                      ? "bg-sky-500 text-slate-950"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {cur === "BOB" ? "Bs" : "USD"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {period === "custom" && (
+          <div className="flex flex-col gap-3 rounded-xl border border-emerald-500/30 bg-[#121826] p-3.5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                  Desde
+                </label>
+                <input
+                  type="date"
+                  value={customStart}
+                  max={customEnd || undefined}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                  Hasta
+                </label>
+                <input
+                  type="date"
+                  value={customEnd}
+                  min={customStart || undefined}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">Atajos:</span>
+              {[
+                { key: "last7" as const, label: "7 días" },
+                { key: "last15" as const, label: "15 días" },
+                { key: "lastMonth" as const, label: "Mes pasado" },
+                { key: "last90" as const, label: "90 días" },
+              ].map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => {
+                    const r = getPresetRange(p.key);
+                    setCustomStart(r.start);
+                    setCustomEnd(r.end);
+                  }}
+                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/50 hover:text-white"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -616,6 +747,23 @@ export default function TransactionsPage() {
                             Traspaso
                           </span>
                         )}
+                        {tx.receiptUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingReceipt({
+                                path: tx.receiptUrl!,
+                                title: tx.description,
+                                subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                            title="Ver comprobante / captura QR"
+                          >
+                            <Receipt className="h-3 w-3" />
+                            Comprobante
+                          </button>
+                        )}
                       </div>
                       <p className="truncate text-xs text-slate-400">
                         <span style={{ color: tx.account.color }}>
@@ -714,11 +862,19 @@ export default function TransactionsPage() {
       <CategoriesModal
         open={categoriesModalOpen}
         categories={categories}
+        defaultCurrency={currency}
         onClose={() => setCategoriesModalOpen(false)}
         onChanged={(msg) => {
           showToast(msg);
           loadAll();
         }}
+      />
+
+      <ReceiptLightboxModal
+        receiptPath={viewingReceipt?.path ?? null}
+        title={viewingReceipt?.title}
+        subtitle={viewingReceipt?.subtitle}
+        onClose={() => setViewingReceipt(null)}
       />
     </div>
   );

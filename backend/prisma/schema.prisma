@@ -176,15 +176,17 @@ model Account {
 // ==========================================
 
 model Category {
-  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String       @map("user_id") @db.Uuid
-  name      String
-  type      CategoryType
-  icon      String       @default("tag")
-  color     String       @default("#6366f1")
-  isDefault Boolean      @default(false) @map("is_default")
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  name           String
+  type           CategoryType
+  icon           String       @default("tag")
+  color          String       @default("#6366f1")
+  monthlyBudget  Decimal?     @map("monthly_budget") @db.Decimal(12, 2)
+  budgetCurrency Currency     @default(BOB) @map("budget_currency")
+  isDefault      Boolean      @default(false) @map("is_default")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user              UserProfile        @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions      Transaction[]
@@ -214,6 +216,7 @@ model Transaction {
   goalId               String?          @map("goal_id") @db.Uuid
   description          String
   notes                String?
+  receiptUrl           String?          @map("receipt_url")
   date                 DateTime         @default(now()) @db.Timestamptz(6)
   createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)

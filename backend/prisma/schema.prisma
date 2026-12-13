@@ -1,0 +1,367 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+
+  @@map("subscription_plan")
+}
+
+enum Currency {
+  BOB
+  USD
+
+  @@map("currency")
+}
+
+enum AccountType {
+  BANK
+  CASH
+  WALLET
+  CREDIT_CARD
+  SAVINGS
+
+  @@map("account_type")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+
+  @@map("category_type")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  RESALE_PURCHASE
+  RESALE_EXTRA_COST
+  RESALE_SALE
+  GOAL_CONTRIBUTION
+
+  @@map("transaction_type")
+}
+
+enum TransactionScope {
+  PERSONAL
+  RESALE
+  TRANSFER
+
+  @@map("transaction_scope")
+}
+
+enum ResaleStatus {
+  IN_STOCK
+  IN_REPAIR
+  RESERVED
+  SOLD
+
+  @@map("resale_status")
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+
+  @@map("goal_status")
+}
+
+enum DebtType {
+  RECEIVABLE
+  PAYABLE
+
+  @@map("debt_type")
+}
+
+enum DebtStatus {
+  OPEN
+  PAID
+
+  @@map("debt_status")
+}
+
+enum ReminderRepeat {
+  ONCE
+  DAILY
+  WEEKLY
+  MONTHLY
+
+  @@map("reminder_repeat")
+}
+
+// ==========================================
+// 1. PERFIL DE USUARIO (enlazado a auth.users de Supabase)
+// ==========================================
+
+model UserProfile {
+  id                  String           @id @db.Uuid
+  email               String           @unique
+  fullName            String?          @map("full_name")
+  avatarUrl           String?          @map("avatar_url")
+  role                UserRole         @default(USER)
+  plan                SubscriptionPlan @default(FREE)
+  defaultCurrency     Currency         @default(BOB) @map("default_currency")
+  timezone            String           @default("America/La_Paz")
+  resaleModuleEnabled Boolean          @default(true) @map("resale_module_enabled")
+  isActive            Boolean          @default(true) @map("is_active")
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  accounts          Account[]
+  categories        Category[]
+  transactions      Transaction[]
+  resaleItems       ResaleItem[]
+  goals             Goal[]
+  recurringExpenses RecurringExpense[]
+  debts             Debt[]
+  reminders         Reminder[]
+
+  @@map("user_profiles")
+}
+
+// ==========================================
+// 2. CUENTAS Y BILLETERAS (BCP, Banco Unión, Efectivo, QR)
+// ==========================================
+
+model Account {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String      @map("user_id") @db.Uuid
+  name              String
+  type              AccountType @default(BANK)
+  currency          Currency    @default(BOB)
+  initialBalance    Decimal     @default(0) @map("initial_balance") @db.Decimal(12, 2)
+  currentBalance    Decimal     @default(0) @map("current_balance") @db.Decimal(12, 2)
+  isBusinessCapital Boolean     @default(false) @map("is_business_capital")
+  color             String      @default("#10b981")
+  icon              String      @default("wallet")
+  isArchived        Boolean     @default(false) @map("is_archived")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                    UserProfile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions            Transaction[]      @relation("OriginAccount")
+  destinationTransactions Transaction[]      @relation("DestinationAccount")
+  recurringExpenses       RecurringExpense[]
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+// ==========================================
+// 3. CATEGORÍAS (Pasajes, Comida, Sueldo, etc.)
+// ==========================================
+
+model Category {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  name      String
+  type      CategoryType
+  icon      String       @default("tag")
+  color     String       @default("#6366f1")
+  isDefault Boolean      @default(false) @map("is_default")
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user              UserProfile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions      Transaction[]
+  recurringExpenses RecurringExpense[]
+
+  @@unique([userId, name, type])
+  @@index([userId])
+  @@map("categories")
+}
+
+// ==========================================
+// 4. LIBRO MAYOR UNIFICADO (Ingresos, Egresos, Traspasos y Reventa)
+// ==========================================
+
+model Transaction {
+  id                   String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId               String           @map("user_id") @db.Uuid
+  type                 TransactionType
+  scope                TransactionScope @default(PERSONAL)
+  amount               Decimal          @db.Decimal(12, 2)
+  destinationAmount    Decimal?         @map("destination_amount") @db.Decimal(12, 2)
+  currency             Currency         @default(BOB)
+  accountId            String           @map("account_id") @db.Uuid
+  destinationAccountId String?          @map("destination_account_id") @db.Uuid
+  categoryId           String?          @map("category_id") @db.Uuid
+  resaleItemId         String?          @map("resale_item_id") @db.Uuid
+  goalId               String?          @map("goal_id") @db.Uuid
+  description          String
+  notes                String?
+  date                 DateTime         @default(now()) @db.Timestamptz(6)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user               UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account            Account     @relation("OriginAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  destinationAccount Account?    @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: Restrict)
+  category           Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  resaleItem         ResaleItem? @relation(fields: [resaleItemId], references: [id], onDelete: SetNull)
+  goal               Goal?       @relation(fields: [goalId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date(sort: Desc)])
+  @@index([userId, scope])
+  @@index([accountId])
+  @@index([destinationAccountId])
+  @@index([categoryId])
+  @@index([resaleItemId])
+  @@index([goalId])
+  @@map("transactions")
+}
+
+// ==========================================
+// 5. MÓDULO DE REVENTA / INVENTARIO (Marketplace)
+// ==========================================
+
+model ResaleItem {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  name            String
+  description     String?
+  imageUrl        String?      @map("image_url")
+  source          String?      @default("Facebook Marketplace")
+  status          ResaleStatus @default(IN_STOCK)
+  currency        Currency     @default(BOB)
+  purchasePrice   Decimal      @map("purchase_price") @db.Decimal(12, 2)
+  purchaseDate    DateTime     @default(now()) @map("purchase_date") @db.Timestamptz(6)
+  extraCostsTotal Decimal      @default(0) @map("extra_costs_total") @db.Decimal(12, 2)
+  salePrice       Decimal?     @map("sale_price") @db.Decimal(12, 2)
+  saleDate        DateTime?    @map("sale_date") @db.Timestamptz(6)
+  netProfit       Decimal?     @map("net_profit") @db.Decimal(12, 2)
+  buyerName       String?      @map("buyer_name")
+  notes           String?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  debts        Debt[]
+
+  @@index([userId, status])
+  @@map("resale_items")
+}
+
+// ==========================================
+// 6. OBJETIVOS DE AHORRO Y LÍMITE DIARIO
+// ==========================================
+
+model Goal {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String     @map("user_id") @db.Uuid
+  name          String
+  targetAmount  Decimal    @map("target_amount") @db.Decimal(12, 2)
+  currentAmount Decimal    @default(0) @map("current_amount") @db.Decimal(12, 2)
+  currency      Currency   @default(BOB)
+  targetDate    DateTime   @map("target_date") @db.Timestamptz(6)
+  status        GoalStatus @default(ACTIVE)
+  priority      Int        @default(1)
+  icon          String     @default("target")
+  color         String     @default("#3b82f6")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([userId, status])
+  @@map("goals")
+}
+
+// ==========================================
+// 7. GASTOS FIJOS RECURRENTES
+// ==========================================
+
+model RecurringExpense {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  name       String
+  amount     Decimal  @db.Decimal(12, 2)
+  currency   Currency @default(BOB)
+  dayOfMonth Int      @default(1) @map("day_of_month")
+  categoryId String?  @map("category_id") @db.Uuid
+  accountId  String?  @map("account_id") @db.Uuid
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  account  Account?    @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([categoryId])
+  @@index([accountId])
+  @@map("recurring_expenses")
+}
+
+// ==========================================
+// 8. DEUDAS Y PRÉSTAMOS
+// ==========================================
+
+model Debt {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String     @map("user_id") @db.Uuid
+  personName   String     @map("person_name")
+  type         DebtType
+  totalAmount  Decimal    @map("total_amount") @db.Decimal(12, 2)
+  paidAmount   Decimal    @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  currency     Currency   @default(BOB)
+  dueDate      DateTime?  @map("due_date") @db.Timestamptz(6)
+  resaleItemId String?    @map("resale_item_id") @db.Uuid
+  status       DebtStatus @default(OPEN)
+  notes        String?
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resaleItem ResaleItem? @relation(fields: [resaleItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([resaleItemId])
+  @@map("debts")
+}
+
+// ==========================================
+// 9. RECORDATORIOS Y NOTIFICACIONES
+// ==========================================
+
+model Reminder {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String         @map("user_id") @db.Uuid
+  title              String
+  notes              String?
+  remindAt           DateTime       @map("remind_at") @db.Timestamptz(6)
+  repeat             ReminderRepeat @default(ONCE)
+  isEnabled          Boolean        @default(true) @map("is_enabled")
+  lastAcknowledgedAt DateTime?      @map("last_acknowledged_at") @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isEnabled, remindAt])
+  @@map("reminders")
+}

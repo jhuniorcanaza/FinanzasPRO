@@ -1,0 +1,18 @@
+{
+  "name": "FinanzasPro — Control Financiero e Inventario",
+  "short_name": "FinanzasPro",
+  "description": "Gestiona tus bancos, ingresos, egresos, inventario de ventas, objetivos de ahorro y límite de gasto diario.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

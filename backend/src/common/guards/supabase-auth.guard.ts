@@ -1,0 +1,151 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../decorators/current-user.decorator';
+import { sanitizeTimeZone } from '../utils/timezone.util';
+
+interface CachedAuthEntry {
+  user: AuthenticatedUser;
+  expiresAt: number;
+}
+
+const AUTH_CACHE_TTL_MS = 60_000; // 60s in-memory TTL cache per verified JWT
+const MAX_CACHE_SIZE = 500;
+const authCache = new Map<string, CachedAuthEntry>();
+
+export function invalidateAuthCacheForUser(userId: string) {
+  for (const [token, entry] of authCache.entries()) {
+    if (entry.user.id === userId) {
+      authCache.delete(token);
+    }
+  }
+}
+
+function getJwtExpirationMs(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(
+      Buffer.from(parts[1], 'base64url').toString('utf8'),
+    );
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+@Injectable()
+export class SupabaseAuthGuard implements CanActivate {
+  private supabase: SupabaseClient | null = null;
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
+    const url = this.configService.get<string>('SUPABASE_URL');
+    const key =
+      this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') ||
+      this.configService.get<string>('SUPABASE_ANON_KEY');
+
+    if (url && key) {
+      this.supabase = createClient(url, key, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (!this.supabase) {
+      throw new UnauthorizedException(
+        'Supabase no está configurado en el backend (.env).',
+      );
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const authHeader: string | undefined = request.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Token de autenticación requerido.');
+    }
+
+    const token = authHeader.slice(7).trim();
+    const headerTz = request.headers['x-timezone'] as string | undefined;
+    const now = Date.now();
+
+    const cached = authCache.get(token);
+    if (cached && cached.expiresAt > now) {
+      request.user = {
+        ...cached.user,
+        timezone: sanitizeTimeZone(headerTz || cached.user.profile.timezone),
+      };
+      return true;
+    }
+    if (cached) {
+      authCache.delete(token);
+    }
+
+    const { data, error } = await this.supabase.auth.getUser(token);
+    const email = data.user?.email;
+
+    if (error || !data.user || !email) {
+      throw new UnauthorizedException('Sesión inválida o expirada.');
+    }
+
+    const supabaseUser = data.user;
+    let profile = await this.prisma.userProfile.findUnique({
+      where: { id: supabaseUser.id },
+    });
+
+    if (!profile) {
+      profile = await this.prisma.userProfile.create({
+        data: {
+          id: supabaseUser.id,
+          email,
+          fullName:
+            (supabaseUser.user_metadata?.full_name as string | undefined) ||
+            email.split('@')[0],
+        },
+      });
+    }
+
+    if (!profile.isActive) {
+      throw new ForbiddenException(
+        'Tu cuenta está suspendida. Contacta al administrador.',
+      );
+    }
+
+    const authenticatedUser: AuthenticatedUser = {
+      id: profile.id,
+      email: profile.email,
+      role: profile.role,
+      timezone: sanitizeTimeZone(headerTz || profile.timezone),
+      profile,
+    };
+
+    const jwtExpMs = getJwtExpirationMs(token);
+    const cacheUntil = jwtExpMs
+      ? Math.min(now + AUTH_CACHE_TTL_MS, jwtExpMs - 5_000)
+      : now + AUTH_CACHE_TTL_MS;
+
+    if (cacheUntil > now) {
+      if (authCache.size >= MAX_CACHE_SIZE) {
+        const oldestKey = authCache.keys().next().value;
+        if (oldestKey) authCache.delete(oldestKey);
+      }
+      authCache.set(token, {
+        user: authenticatedUser,
+        expiresAt: cacheUntil,
+      });
+    }
+
+    request.user = authenticatedUser;
+    return true;
+  }
+}

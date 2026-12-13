@@ -1,0 +1,128 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Currency } from '@prisma/client';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
+import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
+import { ContributeGoalDto, WithdrawGoalDto } from './dto/goal-movement.dto';
+import { CreateGoalDto, UpdateGoalDto } from './dto/goal.dto';
+import {
+  CreateRecurringExpenseDto,
+  UpdateRecurringExpenseDto,
+} from './dto/recurring-expense.dto';
+import { GoalsService } from './goals.service';
+
+@ApiTags('Objetivos, Gastos Fijos y Límite Diario')
+@ApiBearerAuth()
+@UseGuards(SupabaseAuthGuard)
+@Controller('goals')
+export class GoalsController {
+  constructor(private readonly goalsService: GoalsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary:
+      'Obtener objetivos, gastos fijos, semáforo de límite diario y sugerencias de ahorro',
+  })
+  @ApiQuery({ name: 'currency', required: false, enum: Currency })
+  getOverview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('currency') currency?: Currency,
+  ) {
+    return this.goalsService.getOverview(
+      user.id,
+      currency ?? Currency.BOB,
+      user.timezone,
+    );
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Crear nuevo objetivo de ahorro (ej. celular gama alta)' })
+  createGoal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateGoalDto,
+  ) {
+    return this.goalsService.createGoal(user.id, dto);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Editar objetivo, fecha meta o pausar/reanudar' })
+  updateGoal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateGoalDto,
+  ) {
+    return this.goalsService.updateGoal(user.id, id, dto);
+  }
+
+  @Post(':id/contribute')
+  @ApiOperation({ summary: 'Aportar ahorro a una meta (apartando desde una cuenta o externo)' })
+  contribute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ContributeGoalDto,
+  ) {
+    return this.goalsService.contribute(user.id, id, dto);
+  }
+
+  @Post(':id/withdraw')
+  @ApiOperation({ summary: 'Retirar dinero ahorrado de una meta' })
+  withdraw(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: WithdrawGoalDto,
+  ) {
+    return this.goalsService.withdraw(user.id, id, dto);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Eliminar un objetivo de ahorro' })
+  removeGoal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.goalsService.removeGoal(user.id, id);
+  }
+
+  // Recurring fixed expenses
+  @Post('recurring')
+  @ApiOperation({ summary: 'Agregar gasto fijo mensual (internet, alquiler, plan móvil)' })
+  createRecurring(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateRecurringExpenseDto,
+  ) {
+    return this.goalsService.createRecurring(user.id, dto);
+  }
+
+  @Patch('recurring/:id')
+  @ApiOperation({ summary: 'Editar o activar/desactivar gasto fijo mensual' })
+  updateRecurring(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateRecurringExpenseDto,
+  ) {
+    return this.goalsService.updateRecurring(user.id, id, dto);
+  }
+
+  @Delete('recurring/:id')
+  @ApiOperation({ summary: 'Eliminar un gasto fijo mensual' })
+  removeRecurring(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.goalsService.removeRecurring(user.id, id);
+  }
+}

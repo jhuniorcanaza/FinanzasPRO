@@ -1,0 +1,451 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Briefcase,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import { useUserProfile } from "@/components/UserProfileContext";
+import { AccountIcon } from "@/components/accounts/AccountIcon";
+import { CategoryIcon } from "@/components/transactions/CategoryIcon";
+import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
+import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
+import { apiFetch } from "@/lib/api";
+import {
+  ACCOUNT_TYPE_LABELS,
+  formatDateTime,
+  formatMoney,
+} from "@/lib/format";
+import type {
+  AccountsResponse,
+  CategoryItem,
+  GoalsOverviewResponse,
+  ResaleResponse,
+  TransactionsAnalyticsResponse,
+  TransactionsResponse,
+} from "@/types/finance";
+
+export default function DashboardPage() {
+  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const [accountsData, setAccountsData] = useState<AccountsResponse | null>(
+    null,
+  );
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [analytics, setAnalytics] =
+    useState<TransactionsAnalyticsResponse | null>(null);
+  const [recentTx, setRecentTx] = useState<TransactionsResponse | null>(null);
+  const [resaleData, setResaleData] = useState<ResaleResponse | null>(null);
+  const [goalsData, setGoalsData] = useState<GoalsOverviewResponse | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [txModalType, setTxModalType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+
+  const currency = profile?.defaultCurrency ?? "BOB";
+  const resaleEnabled = profile?.resaleModuleEnabled !== false;
+
+  const loadDashboard = useCallback(async () => {
+    setError(null);
+    try {
+      const [accs, cats, stats, latest, resale, goals] = await Promise.all([
+        apiFetch<AccountsResponse>("/accounts"),
+        apiFetch<CategoryItem[]>("/categories"),
+        apiFetch<TransactionsAnalyticsResponse>(
+          `/transactions/analytics?period=month&currency=${currency}&scope=PERSONAL`,
+        ),
+        apiFetch<TransactionsResponse>("/transactions?period=all&limit=6"),
+        resaleEnabled
+          ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
+          : Promise.resolve(null),
+        apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`),
+      ]);
+      setAccountsData(accs);
+      setCategories(cats);
+      setAnalytics(stats);
+      setRecentTx(latest);
+      setResaleData(resale);
+      setGoalsData(goals);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo cargar tu resumen financiero.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [currency, resaleEnabled]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 text-sm text-slate-400">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+        Cargando tu panel financiero...
+      </div>
+    );
+  }
+
+  const firstName =
+    profile?.fullName?.split(" ")[0] ||
+    profile?.email?.split("@")[0] ||
+    "Bienvenido";
+
+  const hasAccounts = (accountsData?.accounts.length ?? 0) > 0;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Hola, {firstName}</h1>
+          <p className="text-sm text-slate-400">
+            Resumen real de tus cuentas, ingresos y gastos de este mes.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {hasAccounts ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setTxModalType("INCOME");
+                  setTxModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Plus className="h-4 w-4" />
+                Ingreso
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTxModalType("EXPENSE");
+                  setTxModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400"
+              >
+                <Plus className="h-4 w-4" />
+                Gasto
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/accounts"
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+            >
+              <Plus className="h-4 w-4" />
+              Crear mi primera cuenta
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {toast && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {error && (
+        <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {error}
+        </p>
+      )}
+
+      {/* Top KPIs */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Saldo en Cuentas</span>
+            <Wallet className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-white">
+            {formatMoney(
+              accountsData?.summary.totalsByCurrency[currency] ?? 0,
+              currency,
+              privacyMode,
+            )}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            {accountsData?.summary.activeCount ?? 0} cuentas activas
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Ingresos del Mes</span>
+            <TrendingUp className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-emerald-400">
+            +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Gastos del Mes</span>
+            <TrendingDown className="h-4 w-4 text-rose-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-rose-400">
+            -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>
+              {resaleEnabled ? "Ganancia Inventario (Mes)" : "Balance del Mes"}
+            </span>
+            <Briefcase className="h-4 w-4 text-amber-400" />
+          </div>
+          {resaleEnabled ? (
+            <>
+              <p className="mt-2 text-2xl font-bold text-emerald-400">
+                +{formatMoney(resaleData?.summary.profitThisMonth ?? 0, currency, privacyMode)}
+              </p>
+              <p className="mt-1 text-xs text-amber-300">
+                En stock:{" "}
+                {formatMoney(resaleData?.summary.capitalInStock ?? 0, currency, privacyMode)}{" "}
+                ({resaleData?.summary.activeItemsCount ?? 0} productos)
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-white">
+              {formatMoney(analytics?.totals.net ?? 0, currency, privacyMode)}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Daily Spending Limit Banner */}
+      {goalsData && (
+        <section
+          className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+            goalsData.dailyBudget.status === "RED"
+              ? "border-rose-500/40 bg-rose-500/10"
+              : goalsData.dailyBudget.status === "YELLOW"
+                ? "border-amber-500/40 bg-amber-500/10"
+                : "border-emerald-500/35 bg-emerald-500/10"
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-950/60 text-emerald-400">
+              <Target className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-300">
+                Límite de gasto seguro hoy{" "}
+                {goalsData.dailyBudget.activeGoalsCount > 0
+                  ? `(protegiendo ${goalsData.dailyBudget.activeGoalsCount} ${goalsData.dailyBudget.activeGoalsCount === 1 ? "objetivo" : "objetivos"})`
+                  : ""}
+              </p>
+              <p className="text-lg font-bold text-white">
+                {formatMoney(
+                  goalsData.dailyBudget.dailySpendingLimit,
+                  currency,
+                )}{" "}
+                <span className="text-xs font-normal text-slate-300">
+                  · Gastado hoy:{" "}
+                  {formatMoney(goalsData.dailyBudget.spentToday, currency)}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/goals"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-white/15 bg-slate-950/60 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-900"
+          >
+            Ver objetivos y plan →
+          </Link>
+        </section>
+      )}
+
+      {/* Charts */}
+      <ExpenseChartsPanel analytics={analytics} />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Accounts snapshot */}
+        <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-white">Tus cuentas</h2>
+            <Link
+              href="/accounts"
+              className="text-xs font-medium text-emerald-400 hover:underline"
+            >
+              Gestionar →
+            </Link>
+          </div>
+
+          {!accountsData || accountsData.accounts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-sm text-slate-400">
+              Aún no agregaste cuentas.{" "}
+              <Link
+                href="/accounts"
+                className="text-emerald-400 hover:underline"
+              >
+                Crea BCP, Banco Unión o Efectivo aquí
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {accountsData.accounts.map((acc) => (
+                <div
+                  key={acc.id}
+                  className="flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/60 px-3.5 py-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="flex h-9 w-9 items-center justify-center rounded-lg"
+                      style={{
+                        backgroundColor: `${acc.color}22`,
+                        color: acc.color,
+                      }}
+                    >
+                      <AccountIcon icon={acc.icon} className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        {acc.name}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {ACCOUNT_TYPE_LABELS[acc.type]}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm font-bold text-white">
+                    {formatMoney(acc.currentBalance, acc.currency, privacyMode)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Recent movements */}
+        <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold text-white">
+              Últimos movimientos
+            </h2>
+            <Link
+              href="/transactions"
+              className="text-xs font-medium text-emerald-400 hover:underline"
+            >
+              Ver todos →
+            </Link>
+          </div>
+
+          {!recentTx || recentTx.items.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-sm text-slate-400">
+              Aún no registraste movimientos.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {recentTx.items.map((tx) => {
+                const isTransfer = tx.type === "TRANSFER";
+                const isIncome =
+                  tx.type === "INCOME" || tx.type === "RESALE_SALE";
+                return (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3.5 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                        style={{
+                          backgroundColor: isTransfer
+                            ? "#38bdf822"
+                            : tx.category
+                              ? `${tx.category.color}22`
+                              : isIncome
+                                ? "#10b98122"
+                                : "#f43f5e22",
+                          color: isTransfer
+                            ? "#38bdf8"
+                            : tx.category
+                              ? tx.category.color
+                              : isIncome
+                                ? "#10b981"
+                                : "#f43f5e",
+                        }}
+                      >
+                        {isTransfer ? (
+                          <ArrowLeftRight className="h-3.5 w-3.5" />
+                        ) : tx.category ? (
+                          <CategoryIcon
+                            icon={tx.category.icon}
+                            className="h-3.5 w-3.5"
+                          />
+                        ) : isIncome ? (
+                          <ArrowDownLeft className="h-3.5 w-3.5" />
+                        ) : (
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-white">
+                          {tx.description}
+                        </p>
+                        <p className="truncate text-xs text-slate-400">
+                          {tx.account.name} · {formatDateTime(tx.date)}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 text-sm font-bold ${
+                        isTransfer
+                          ? "text-sky-300"
+                          : isIncome
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                      }`}
+                    >
+                      {isTransfer ? "" : isIncome ? "+" : "-"}
+                      {formatMoney(tx.amount, tx.currency)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <TransactionFormModal
+        open={txModalOpen}
+        initialType={txModalType}
+        accounts={accountsData?.accounts ?? []}
+        categories={categories}
+        onClose={() => setTxModalOpen(false)}
+        onSaved={(msg) => {
+          setToast(msg);
+          window.setTimeout(() => setToast(null), 4000);
+          loadDashboard();
+          refreshShellStats();
+        }}
+      />
+    </div>
+  );
+}

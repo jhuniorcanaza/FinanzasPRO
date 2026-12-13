@@ -1,0 +1,79 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Currency, DebtType } from '@prisma/client';
+import { Type } from 'class-transformer';
+import {
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export class CreateDebtDto {
+  @ApiProperty({ example: 'Carlos Mamani' })
+  @IsString()
+  @IsNotEmpty({ message: 'Ingresa el nombre de la persona.' })
+  @MinLength(2)
+  @MaxLength(80)
+  personName: string;
+
+  @ApiProperty({ enum: DebtType, example: DebtType.RECEIVABLE })
+  @IsEnum(DebtType, { message: 'Tipo inválido (RECEIVABLE o PAYABLE).' })
+  type: DebtType;
+
+  @ApiProperty({ example: 250 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01, { message: 'El monto debe ser mayor a 0.' })
+  totalAmount: number;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  paidAmount?: number;
+
+  @ApiPropertyOptional({ enum: Currency, default: Currency.BOB })
+  @IsOptional()
+  @IsEnum(Currency)
+  currency?: Currency;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  dueDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
+}
+
+export class PayDebtDto {
+  @ApiProperty({ example: 100 })
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01, { message: 'El monto del abono debe ser mayor a 0.' })
+  amount: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Si seleccionas cuenta, suma/descuenta el abono automáticamente.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  accountId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  notes?: string;
+}

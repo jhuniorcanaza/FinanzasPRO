@@ -1,0 +1,669 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Download,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Tags,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import { CategoriesModal } from "@/components/transactions/CategoriesModal";
+import { CategoryIcon } from "@/components/transactions/CategoryIcon";
+import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
+import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
+import { useUserProfile } from "@/components/UserProfileContext";
+import { apiFetch } from "@/lib/api";
+import { downloadCsv, formatDateTime, formatMoney } from "@/lib/format";
+import type {
+  AccountsResponse,
+  CategoryItem,
+  Currency,
+  PeriodFilter,
+  TransactionItem,
+  TransactionsAnalyticsResponse,
+  TransactionsResponse,
+} from "@/types/finance";
+
+const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
+  { value: "today", label: "Hoy" },
+  { value: "week", label: "Semana" },
+  { value: "month", label: "Este mes" },
+  { value: "all", label: "Todo" },
+];
+
+const SCOPE_OPTIONS: Array<{
+  value: "ALL" | "PERSONAL" | "RESALE" | "TRANSFER";
+  label: string;
+}> = [
+  { value: "ALL", label: "Todos" },
+  { value: "PERSONAL", label: "Personal" },
+  { value: "RESALE", label: "Inventario" },
+  { value: "TRANSFER", label: "Traspasos" },
+];
+
+export default function TransactionsPage() {
+  const { privacyMode, refreshShellStats } = useUserProfile();
+  const [period, setPeriod] = useState<PeriodFilter>("month");
+  const [scope, setScope] = useState<"ALL" | "PERSONAL" | "RESALE" | "TRANSFER">("ALL");
+  const [accountFilter, setAccountFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [currency, setCurrency] = useState<Currency>("BOB");
+  const [search, setSearch] = useState("");
+
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [txRes, setTxRes] = useState<TransactionsResponse | null>(null);
+  const [analytics, setAnalytics] =
+    useState<TransactionsAnalyticsResponse | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Modals
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [txModalType, setTxModalType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+  const [txModalCategoryId, setTxModalCategoryId] = useState<string | null>(null);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
+  const [categoriesModalOpen, setCategoriesModalOpen] = useState(false);
+
+  // Delete inline confirmation
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+    }, 4500);
+  }, []);
+
+  const loadMeta = useCallback(async () => {
+    const [accs, cats] = await Promise.all([
+      apiFetch<AccountsResponse>("/accounts"),
+      apiFetch<CategoryItem[]>("/categories"),
+    ]);
+    setAccountsRes(accs);
+    setCategories(cats);
+  }, []);
+
+  const loadTransactions = useCallback(async () => {
+    const params = new URLSearchParams();
+    params.set("period", period);
+    params.set("scope", scope);
+    params.set("limit", "60");
+    if (accountFilter) params.set("accountId", accountFilter);
+    if (categoryFilter) params.set("categoryId", categoryFilter);
+    if (typeFilter) params.set("type", typeFilter);
+    if (search.trim()) params.set("search", search.trim());
+
+    const analyticsParams = new URLSearchParams();
+    analyticsParams.set("period", period);
+    analyticsParams.set("currency", currency);
+    analyticsParams.set("scope", "PERSONAL");
+
+    const [list, stats] = await Promise.all([
+      apiFetch<TransactionsResponse>(`/transactions?${params.toString()}`),
+      apiFetch<TransactionsAnalyticsResponse>(
+        `/transactions/analytics?${analyticsParams.toString()}`,
+      ),
+    ]);
+    setTxRes(list);
+    setAnalytics(stats);
+  }, [period, scope, accountFilter, categoryFilter, typeFilter, search, currency]);
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      await Promise.all([loadMeta(), loadTransactions()]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron cargar los movimientos.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [loadMeta, loadTransactions]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  async function handleDelete(tx: TransactionItem) {
+    setBusyId(tx.id);
+    setError(null);
+    try {
+      await apiFetch(`/transactions/${tx.id}`, { method: "DELETE" });
+      setConfirmDeleteId(null);
+      showToast("Movimiento eliminado y saldo restaurado en tu cuenta.");
+      await Promise.all([loadAll(), refreshShellStats()]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo eliminar el movimiento.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const activeAccounts = useMemo(
+    () => accountsRes?.accounts.filter((a) => !a.isArchived) ?? [],
+    [accountsRes],
+  );
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.type === "EXPENSE"),
+    [categories],
+  );
+  const hasUsdAccounts = useMemo(
+    () => activeAccounts.some((a) => a.currency === "USD"),
+    [activeAccounts],
+  );
+
+  function openQuickModal(
+    type: "INCOME" | "EXPENSE",
+    categoryId: string | null = null,
+  ) {
+    setEditingTx(null);
+    setTxModalType(type);
+    setTxModalCategoryId(categoryId);
+    setTxModalOpen(true);
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Ingresos, Egresos y Categorías
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Registra en segundos en qué gastas (pasajes, comida, servicios) y
+            controla cuánto sale de cada banco.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!txRes || txRes.items.length === 0}
+            onClick={() => {
+              if (!txRes) return;
+              downloadCsv(
+                `finanzaspro-movimientos-${period}.csv`,
+                ["Fecha", "Tipo", "Ámbito", "Descripción", "Categoría", "Cuenta", "Monto", "Moneda", "Notas"],
+                txRes.items.map((t) => [
+                  formatDateTime(t.date),
+                  t.type,
+                  t.scope,
+                  t.description,
+                  t.category?.name ?? "",
+                  t.account.name,
+                  t.amount,
+                  t.currency,
+                  t.notes ?? "",
+                ]),
+              );
+              showToast("Movimientos exportados a Excel (CSV).");
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
+            title="Descargar Excel (CSV)"
+          >
+            <Download className="h-4 w-4 text-emerald-400" />
+            Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCategoriesModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
+          >
+            <Tags className="h-4 w-4 text-amber-400" />
+            Categorías
+          </button>
+
+          <button
+            type="button"
+            disabled={activeAccounts.length === 0}
+            onClick={() => openQuickModal("INCOME")}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+          >
+            <Plus className="h-4 w-4" />
+            Ingreso
+          </button>
+
+          <button
+            type="button"
+            disabled={activeAccounts.length === 0}
+            onClick={() => openQuickModal("EXPENSE")}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400 disabled:opacity-45"
+          >
+            <Plus className="h-4 w-4" />
+            Gasto
+          </button>
+        </div>
+      </div>
+
+      {/* No accounts warning */}
+      {!loading && activeAccounts.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span>
+            Primero crea al menos una cuenta (BCP, Banco Unión o Efectivo) para
+            poder registrar gastos e ingresos.
+          </span>
+          <Link
+            href="/accounts"
+            className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+          >
+            Ir a crear cuenta →
+          </Link>
+        </div>
+      )}
+
+      {/* Quick 1-click Expense Shortcuts */}
+      {activeAccounts.length > 0 && expenseCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800/80 bg-[#121826] px-4 py-3">
+          <span className="text-xs font-semibold text-slate-400">
+            Gasto rápido:
+          </span>
+          {expenseCategories.slice(0, 6).map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => openQuickModal("EXPENSE", cat.id)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-200 transition hover:border-rose-400/60 hover:text-white"
+            >
+              <span style={{ color: cat.color }}>
+                <CategoryIcon icon={cat.icon} className="h-3.5 w-3.5" />
+              </span>
+              + {cat.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {toast && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* Period & Currency bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
+          {PERIOD_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setPeriod(opt.value)}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                period === opt.value
+                  ? "bg-emerald-500 text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {hasUsdAccounts && (
+          <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
+            {(["BOB", "USD"] as Currency[]).map((cur) => (
+              <button
+                key={cur}
+                type="button"
+                onClick={() => setCurrency(cur)}
+                className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                  currency === cur
+                    ? "bg-sky-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {cur === "BOB" ? "Bs" : "USD"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* KPIs */}
+      <section className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Ingresos del período</span>
+            <TrendingUp className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-emerald-400">
+            +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Gastos personales</span>
+            <TrendingDown className="h-4 w-4 text-rose-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-rose-400">
+            -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
+            <span>Balance neto</span>
+            <Wallet className="h-4 w-4 text-sky-400" />
+          </div>
+          <p
+            className={`mt-2 text-2xl font-bold ${
+              (analytics?.totals.net ?? 0) >= 0
+                ? "text-white"
+                : "text-rose-400"
+            }`}
+          >
+            {(analytics?.totals.net ?? 0) >= 0 ? "+" : ""}
+            {formatMoney(analytics?.totals.net ?? 0, currency, privacyMode)}
+          </p>
+          {(analytics?.totals.income ?? 0) > 0 && (
+            <p className="mt-1 text-xs text-slate-400">
+              Tasa de ahorro: {analytics?.totals.savingsRate}%
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Analytics charts */}
+      <ExpenseChartsPanel analytics={analytics} />
+
+      {/* History + Filters */}
+      <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-white">
+              Historial de movimientos
+            </h2>
+            <p className="text-xs text-slate-400">
+              {txRes?.pagination.total ?? 0} registros encontrados con tus
+              filtros.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {SCOPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setScope(opt.value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  scope === opt.value
+                    ? "bg-slate-700 text-white"
+                    : "bg-slate-950 text-slate-400 hover:text-white"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Filter bar */}
+        <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar (ej. pasaje, almuerzo)..."
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 py-2 pr-3 pl-9 text-xs text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <select
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+          >
+            <option value="">Todas las cuentas / bancos</option>
+            {activeAccounts.map((acc) => (
+              <option key={acc.id} value={acc.id}>
+                {acc.name} ({acc.currency})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+          >
+            <option value="">Todas las categorías</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name} ({cat.type === "INCOME" ? "Ingreso" : "Gasto"})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+          >
+            <option value="">Todos los tipos</option>
+            <option value="EXPENSE">Solo Gastos</option>
+            <option value="INCOME">Solo Ingresos</option>
+            <option value="TRANSFER">Solo Traspasos</option>
+          </select>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-12 text-sm text-slate-400">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+            Cargando movimientos...
+          </div>
+        ) : !txRes || txRes.items.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-400">
+            No hay movimientos con los filtros seleccionados.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-800/80">
+            {txRes.items.map((tx) => {
+              const isTransfer = tx.type === "TRANSFER";
+              const isIncome =
+                tx.type === "INCOME" || tx.type === "RESALE_SALE";
+              const isEditable =
+                tx.type === "INCOME" || tx.type === "EXPENSE";
+              const isConfirming = confirmDeleteId === tx.id;
+              const isBusy = busyId === tx.id;
+
+              return (
+                <div
+                  key={tx.id}
+                  className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                      style={{
+                        backgroundColor: isTransfer
+                          ? "#38bdf822"
+                          : tx.category
+                            ? `${tx.category.color}22`
+                            : isIncome
+                              ? "#10b98122"
+                              : "#f43f5e22",
+                        color: isTransfer
+                          ? "#38bdf8"
+                          : tx.category
+                            ? tx.category.color
+                            : isIncome
+                              ? "#10b981"
+                              : "#f43f5e",
+                      }}
+                    >
+                      {isTransfer ? (
+                        <ArrowLeftRight className="h-4 w-4" />
+                      ) : tx.category ? (
+                        <CategoryIcon
+                          icon={tx.category.icon}
+                          className="h-4 w-4"
+                        />
+                      ) : isIncome ? (
+                        <ArrowDownLeft className="h-4 w-4" />
+                      ) : (
+                        <ArrowUpRight className="h-4 w-4" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {tx.description}
+                        </p>
+                        {tx.category && (
+                          <span
+                            className="rounded-md px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: `${tx.category.color}20`,
+                              color: tx.category.color,
+                            }}
+                          >
+                            {tx.category.name}
+                          </span>
+                        )}
+                        {isTransfer && (
+                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                            Traspaso
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-slate-400">
+                        <span style={{ color: tx.account.color }}>
+                          {tx.account.name}
+                        </span>
+                        {tx.destinationAccount
+                          ? ` → ${tx.destinationAccount.name}`
+                          : ""}
+                        {" · "}
+                        {formatDateTime(tx.date)}
+                        {tx.notes ? ` · ${tx.notes}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <span
+                      className={`text-sm font-bold ${
+                        isTransfer
+                          ? "text-sky-300"
+                          : isIncome
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                      }`}
+                    >
+                      {isTransfer ? "" : isIncome ? "+" : "-"}
+                      {formatMoney(tx.amount, tx.currency)}
+                    </span>
+
+                    {isEditable &&
+                      (isConfirming ? (
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800"
+                          >
+                            No
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDelete(tx)}
+                            className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                          >
+                            {isBusy ? "..." : "Borrar"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTx(tx);
+                              setTxModalOpen(true);
+                            }}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            title="Editar movimiento"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(tx.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                            title="Eliminar movimiento"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Modals */}
+      <TransactionFormModal
+        open={txModalOpen}
+        initialType={txModalType}
+        initialCategoryId={txModalCategoryId}
+        transactionToEdit={editingTx}
+        accounts={accountsRes?.accounts ?? []}
+        categories={categories}
+        onClose={() => setTxModalOpen(false)}
+        onSaved={(msg) => {
+          showToast(msg);
+          loadAll();
+          refreshShellStats();
+        }}
+      />
+
+      <CategoriesModal
+        open={categoriesModalOpen}
+        categories={categories}
+        onClose={() => setCategoriesModalOpen(false)}
+        onChanged={(msg) => {
+          showToast(msg);
+          loadAll();
+        }}
+      />
+    </div>
+  );
+}

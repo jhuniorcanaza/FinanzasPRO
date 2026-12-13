@@ -1,0 +1,846 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  CalendarClock,
+  CheckCircle2,
+  Flame,
+  Lightbulb,
+  Loader2,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Receipt,
+  ShieldCheck,
+  Target,
+  Trash2,
+} from "lucide-react";
+import { GoalFormModal } from "@/components/goals/GoalFormModal";
+import { GoalIcon } from "@/components/goals/GoalIcon";
+import { GoalMovementModal } from "@/components/goals/GoalMovementModal";
+import { RecurringExpenseModal } from "@/components/goals/RecurringExpenseModal";
+import { CategoryIcon } from "@/components/transactions/CategoryIcon";
+import { apiFetch } from "@/lib/api";
+import { formatMoney } from "@/lib/format";
+import type {
+  AccountsResponse,
+  Currency,
+  GoalItem,
+  GoalsOverviewResponse,
+  RecurringExpenseItem,
+} from "@/types/finance";
+
+const TRAFFIC_LIGHT = {
+  GREEN: {
+    border: "border-emerald-500/40",
+    bg: "bg-emerald-500/10",
+    badge: "bg-emerald-500/20 text-emerald-300",
+    bar: "bg-emerald-500",
+    title: "Vas excelente hoy",
+    icon: ShieldCheck,
+  },
+  YELLOW: {
+    border: "border-amber-500/40",
+    bg: "bg-amber-500/10",
+    badge: "bg-amber-500/20 text-amber-300",
+    bar: "bg-amber-400",
+    title: "Cuidado, estás cerca de tu límite diario",
+    icon: AlertTriangle,
+  },
+  RED: {
+    border: "border-rose-500/45",
+    bg: "bg-rose-500/10",
+    badge: "bg-rose-500/20 text-rose-300",
+    bar: "bg-rose-500",
+    title: "Superaste tu límite de gasto hoy",
+    icon: Flame,
+  },
+};
+
+export default function GoalsPage() {
+  const [currency, setCurrency] = useState<Currency>("BOB");
+  const [overview, setOverview] = useState<GoalsOverviewResponse | null>(null);
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Modals
+  const [goalFormOpen, setGoalFormOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<GoalItem | null>(null);
+  const [movementGoal, setMovementGoal] = useState<GoalItem | null>(null);
+  const [movementMode, setMovementMode] = useState<"contribute" | "withdraw">(
+    "contribute",
+  );
+  const [recurringOpen, setRecurringOpen] = useState(false);
+  const [editingRecurring, setEditingRecurring] =
+    useState<RecurringExpenseItem | null>(null);
+
+  // Confirmations
+  const [confirmDeleteGoalId, setConfirmDeleteGoalId] = useState<string | null>(
+    null,
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+    }, 4500);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setError(null);
+    try {
+      const [goalsData, accs] = await Promise.all([
+        apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`),
+        apiFetch<AccountsResponse>("/accounts"),
+      ]);
+      setOverview(goalsData);
+      setAccountsRes(accs);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron cargar tus objetivos.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [currency]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handleTogglePause(goal: GoalItem) {
+    setBusyId(goal.id);
+    try {
+      const nextStatus = goal.status === "PAUSED" ? "ACTIVE" : "PAUSED";
+      await apiFetch(`/goals/${goal.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      showToast(
+        nextStatus === "PAUSED"
+          ? `Objetivo "${goal.name}" pausado.`
+          : `Objetivo "${goal.name}" reactivado.`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo actualizar el estado.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteGoal(goal: GoalItem) {
+    setBusyId(goal.id);
+    try {
+      await apiFetch(`/goals/${goal.id}`, { method: "DELETE" });
+      setConfirmDeleteGoalId(null);
+      showToast(`Objetivo "${goal.name}" eliminado.`);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo eliminar el objetivo.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleToggleRecurring(item: RecurringExpenseItem) {
+    setBusyId(item.id);
+    try {
+      await apiFetch(`/goals/recurring/${item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: !item.isActive }),
+      });
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo actualizar el gasto fijo.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteRecurring(item: RecurringExpenseItem) {
+    setBusyId(item.id);
+    try {
+      await apiFetch(`/goals/recurring/${item.id}`, { method: "DELETE" });
+      showToast(`Gasto fijo "${item.name}" eliminado.`);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo eliminar el gasto fijo.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const hasUsd = useMemo(
+    () =>
+      (accountsRes?.accounts.some((a) => !a.isArchived && a.currency === "USD") ??
+        false) ||
+      currency === "USD",
+    [accountsRes, currency],
+  );
+
+  const budget = overview?.dailyBudget;
+  const light = TRAFFIC_LIGHT[budget?.status ?? "GREEN"];
+  const LightIcon = light.icon;
+  const dailyUsagePct =
+    budget && budget.dailySpendingLimit > 0
+      ? Math.min(
+          100,
+          Math.round((budget.spentToday / budget.dailySpendingLimit) * 100),
+        )
+      : budget && budget.spentToday > 0
+        ? 100
+        : 0;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Objetivos y Límite de Gasto Diario
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Define tus metas, registra tus gastos fijos y descubre exactamente
+            cuánto puedes gastar hoy sin arruinar tu ahorro.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {hasUsd && (
+            <div className="inline-flex rounded-xl border border-slate-800 bg-[#121826] p-1">
+              {(["BOB", "USD"] as Currency[]).map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setCurrency(cur)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    currency === cur
+                      ? "bg-sky-500 text-slate-950"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {cur === "BOB" ? "Bs" : "USD"}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRecurring(null);
+              setRecurringOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:border-slate-500 hover:text-white"
+          >
+            <Receipt className="h-4 w-4 text-amber-400" />
+            + Gasto fijo
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingGoal(null);
+              setGoalFormOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo objetivo
+          </button>
+        </div>
+      </div>
+
+      {toast && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-[#121826] py-16 text-sm text-slate-400">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+          Calculando tu plan de ahorro y límite diario...
+        </div>
+      ) : (
+        <>
+          {/* HERO: Daily Spending Limit Traffic Light */}
+          {budget && (
+            <section
+              className={`rounded-2xl border p-6 ${light.border} ${light.bg}`}
+            >
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="space-y-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${light.badge}`}
+                  >
+                    <LightIcon className="h-3.5 w-3.5" />
+                    {light.title}
+                  </span>
+                  <h2 className="text-sm font-medium text-slate-300">
+                    Tu límite seguro de gasto personal para hoy:
+                  </h2>
+                  <p className="text-4xl font-extrabold tracking-tight text-white">
+                    {formatMoney(budget.dailySpendingLimit, currency)}
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    Gastaste hoy:{" "}
+                    <span className="font-semibold text-white">
+                      {formatMoney(budget.spentToday, currency)}
+                    </span>{" "}
+                    ·{" "}
+                    {budget.remainingToday >= 0 ? (
+                      <span className="font-semibold text-emerald-300">
+                        Te quedan {formatMoney(budget.remainingToday, currency)}{" "}
+                        para hoy
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-rose-300">
+                        Te pasaste por{" "}
+                        {formatMoney(Math.abs(budget.remainingToday), currency)}{" "}
+                        hoy
+                      </span>
+                    )}
+                  </p>
+                </div>
+
+                <div className="w-full max-w-md space-y-3">
+                  <div>
+                    <div className="mb-1 flex justify-between text-xs text-slate-300">
+                      <span>Consumo de hoy</span>
+                      <span className="font-semibold">{dailyUsagePct}%</span>
+                    </div>
+                    <div className="h-3 w-full overflow-hidden rounded-full bg-slate-950/80">
+                      <div
+                        className={`h-full rounded-full transition-all ${light.bar}`}
+                        style={{ width: `${dailyUsagePct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Transparent formula breakdown */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl bg-slate-950/65 p-2.5">
+                      <p className="text-[10px] text-slate-400">
+                        Liquidez personal
+                      </p>
+                      <p className="font-bold text-white">
+                        {formatMoney(budget.personalLiquidity, currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-950/65 p-2.5">
+                      <p className="text-[10px] text-slate-400">
+                        Fijos pendientes mes
+                      </p>
+                      <p className="font-bold text-amber-300">
+                        -{formatMoney(budget.fixedExpensesRemaining, currency)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-950/65 p-2.5">
+                      <p className="text-[10px] text-slate-400">
+                        Cuota metas ({budget.daysRemainingInMonth}d)
+                      </p>
+                      <p className="font-bold text-sky-300">
+                        -
+                        {formatMoney(
+                          budget.goalsRequiredRemainingInMonth,
+                          currency,
+                        )}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-950/65 p-2.5">
+                      <p className="text-[10px] text-slate-400">
+                        Ahorro diario p/ metas
+                      </p>
+                      <p className="font-bold text-emerald-300">
+                        {formatMoney(budget.goalsRequiredPerDay, currency)}/día
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Savings Suggestions ("¿En qué puedes ahorrar?") */}
+          {overview && overview.savingSuggestions.length > 0 && (
+            <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Lightbulb className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-semibold text-white">
+                  ¿En qué puedes ahorrar para llegar antes a tus metas?
+                </h2>
+              </div>
+              <div className="grid gap-3 md:grid-cols-3">
+                {overview.savingSuggestions.map((sug) => (
+                  <div
+                    key={sug.categoryName}
+                    className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                        <span style={{ color: sug.color }}>
+                          <CategoryIcon icon={sug.icon} className="h-4 w-4" />
+                        </span>
+                        {sug.categoryName}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        30 días: {formatMoney(sug.spentLast30Days, currency)}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-300">
+                      Reduciendo un <span className="font-bold text-white">20%</span>{" "}
+                      ahorras{" "}
+                      <span className="font-bold text-emerald-400">
+                        +{formatMoney(sug.potentialMonthlySavings, currency)}/mes
+                      </span>
+                      {sug.daysFasterForPrimaryGoal > 0 &&
+                      budget?.primaryGoalName
+                        ? ` (${sug.daysFasterForPrimaryGoal} días antes para "${budget.primaryGoalName}")`
+                        : "."}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Goals Grid */}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">
+                Tus objetivos de ahorro ({overview?.goals.length ?? 0})
+              </h2>
+              {budget && budget.totalSavedInGoals > 0 && (
+                <span className="text-xs font-medium text-emerald-400">
+                  Total ahorrado en metas:{" "}
+                  {formatMoney(budget.totalSavedInGoals, currency)}
+                </span>
+              )}
+            </div>
+
+            {!overview || overview.goals.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-700 bg-[#121826]/70 p-10 text-center">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                  <Target className="h-6 w-6" />
+                </div>
+                <h3 className="text-base font-semibold text-white">
+                  Aún no definiste ningún objetivo
+                </h3>
+                <p className="mx-auto mt-1 max-w-md text-sm text-slate-400">
+                  Crea una meta (por ejemplo, comprar un{" "}
+                  <span className="text-slate-200">celular gama alta</span>) y el
+                  sistema calculará automáticamente cuánto ahorrar al día, semana
+                  y mes, ajustando tu límite de gasto diario.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingGoal(null);
+                    setGoalFormOpen(true);
+                  }}
+                  className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+                >
+                  <Plus className="h-4 w-4" />
+                  Crear mi primer objetivo
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {overview.goals.map((goal) => {
+                  const isCompleted = goal.status === "COMPLETED";
+                  const isPaused = goal.status === "PAUSED";
+                  const confirming = confirmDeleteGoalId === goal.id;
+                  const isBusy = busyId === goal.id;
+
+                  return (
+                    <article
+                      key={goal.id}
+                      className={`rounded-2xl border bg-[#121826] p-5 transition ${
+                        isCompleted
+                          ? "border-emerald-500/40"
+                          : isPaused
+                            ? "border-slate-800/70 opacity-75"
+                            : "border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                            style={{
+                              backgroundColor: `${goal.color}22`,
+                              color: goal.color,
+                            }}
+                          >
+                            <GoalIcon icon={goal.icon} className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <h3 className="text-base font-bold text-white">
+                              {goal.name}
+                            </h3>
+                            <p className="flex items-center gap-1 text-xs text-slate-400">
+                              <CalendarClock className="h-3.5 w-3.5" />
+                              Meta:{" "}
+                              {new Date(goal.targetDate).toLocaleDateString(
+                                "es-BO",
+                                {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                },
+                              )}
+                              {!isCompleted &&
+                                (goal.isOverdue
+                                  ? " · Fecha alcanzada"
+                                  : ` · Faltan ${goal.daysRemaining} días`)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            isCompleted
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : isPaused
+                                ? "bg-slate-700 text-slate-300"
+                                : "bg-sky-500/15 text-sky-300"
+                          }`}
+                        >
+                          {isCompleted
+                            ? "¡Completado!"
+                            : isPaused
+                              ? "Pausado"
+                              : `${goal.progressPercent}%`}
+                        </span>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="mt-4 space-y-1.5">
+                        <div className="flex items-baseline justify-between text-xs">
+                          <span className="font-bold text-white">
+                            {formatMoney(goal.currentAmount, goal.currency)}
+                          </span>
+                          <span className="text-slate-400">
+                            de {formatMoney(goal.targetAmount, goal.currency)}
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${goal.progressPercent}%`,
+                              backgroundColor: isCompleted
+                                ? "#10b981"
+                                : goal.color,
+                            }}
+                          />
+                        </div>
+                        {!isCompleted && (
+                          <p className="text-[11px] text-slate-400">
+                            Te faltan{" "}
+                            <span className="font-semibold text-slate-200">
+                              {formatMoney(goal.remainingAmount, goal.currency)}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Required savings per Day / Week / Month */}
+                      {!isCompleted && (
+                        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5 text-center text-xs">
+                          <div>
+                            <p className="text-[10px] text-slate-400">
+                              Ahorrar / día
+                            </p>
+                            <p className="mt-0.5 font-bold text-white">
+                              {formatMoney(goal.requiredPerDay, goal.currency)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-slate-400">
+                              Ahorrar / sem
+                            </p>
+                            <p className="mt-0.5 font-bold text-white">
+                              {formatMoney(goal.requiredPerWeek, goal.currency)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-slate-400">
+                              Ahorrar / mes
+                            </p>
+                            <p className="mt-0.5 font-bold text-emerald-400">
+                              {formatMoney(
+                                goal.requiredPerMonth,
+                                goal.currency,
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Actions */}
+                      {confirming ? (
+                        <div className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-xs">
+                          <span className="text-rose-200">
+                            ¿Eliminar este objetivo?
+                          </span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteGoalId(null)}
+                              className="rounded px-2 py-1 text-slate-300 hover:bg-slate-800"
+                            >
+                              No
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteGoal(goal)}
+                              className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400"
+                            >
+                              Sí, borrar
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-3.5">
+                          {!isCompleted && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMovementGoal(goal);
+                                setMovementMode("contribute");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Aportar
+                            </button>
+                          )}
+
+                          {goal.currentAmount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMovementGoal(goal);
+                                setMovementMode("withdraw");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                            >
+                              <ArrowDownLeft className="h-3.5 w-3.5" />
+                              Retirar
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingGoal(goal);
+                              setGoalFormOpen(true);
+                            }}
+                            className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            title="Editar objetivo"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+
+                          {!isCompleted && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleTogglePause(goal)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-amber-300"
+                              title={isPaused ? "Reanudar" : "Pausar"}
+                            >
+                              {isPaused ? (
+                                <Play className="h-3.5 w-3.5" />
+                              ) : (
+                                <Pause className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteGoalId(goal.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                            title="Eliminar objetivo"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Fixed Monthly Recurring Expenses */}
+          <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  Gastos fijos mensuales
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Internet, plan móvil, alquiler o suscripciones que el sistema
+                  reserva antes de calcular tu límite diario.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-amber-300">
+                  Total mensual:{" "}
+                  {formatMoney(budget?.fixedExpensesMonthly ?? 0, currency)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRecurring(null);
+                    setRecurringOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:border-emerald-500/60"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar
+                </button>
+              </div>
+            </div>
+
+            {!overview || overview.recurringExpenses.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-sm text-slate-400">
+                No tienes gastos fijos registrados todavía. Agrégalos para que
+                tu límite diario sea 100% realista.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-800/80">
+                {overview.recurringExpenses.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-3 py-3 ${
+                      !item.isActive ? "opacity-50" : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={item.isActive}
+                        disabled={busyId === item.id}
+                        onChange={() => handleToggleRecurring(item)}
+                        className="h-4 w-4 accent-emerald-500"
+                        title="Activar / desactivar gasto fijo"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-white">
+                            {item.name}
+                          </p>
+                          {item.isPendingThisMonth && (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                              Pendiente este mes
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          Día de pago: {item.dayOfMonth} de cada mes
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-white">
+                        {formatMoney(item.amount, item.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRecurring(item);
+                          setRecurringOpen(true);
+                        }}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => handleDeleteRecurring(item)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* Modals */}
+      <GoalFormModal
+        open={goalFormOpen}
+        goalToEdit={editingGoal}
+        defaultCurrency={currency}
+        onClose={() => setGoalFormOpen(false)}
+        onSaved={(msg) => {
+          showToast(msg);
+          loadData();
+        }}
+      />
+
+      <GoalMovementModal
+        goal={movementGoal}
+        mode={movementMode}
+        accounts={accountsRes?.accounts ?? []}
+        onClose={() => setMovementGoal(null)}
+        onSuccess={(msg) => {
+          showToast(msg);
+          loadData();
+        }}
+      />
+
+      <RecurringExpenseModal
+        open={recurringOpen}
+        expenseToEdit={editingRecurring}
+        defaultCurrency={currency}
+        onClose={() => setRecurringOpen(false)}
+        onSaved={(msg) => {
+          showToast(msg);
+          loadData();
+        }}
+      />
+    </div>
+  );
+}

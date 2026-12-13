@@ -10,6 +10,7 @@ const ALL_UNLOCKED_FEATURES = [
   "Módulo completo de Inventario y Ventas con fotos en la nube",
   "Objetivos de ahorro, gastos fijos y semáforo de límite diario",
   "Deudas (Me deben / Debo), recordatorios y exportación a Excel",
+  "Asistente Finly IA por voz y texto para registrar gastos y calcular ganancias",
 ];
 
 export default function UpgradePage() {

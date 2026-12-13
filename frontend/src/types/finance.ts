@@ -465,3 +465,52 @@ export interface DebtsResponse {
     openCount: number;
   };
 }
+
+export type ProposedAiActionKind =
+  | "CREATE_TRANSACTION"
+  | "CREATE_TRANSFER"
+  | "CREATE_DEBT"
+  | "CREATE_REMINDER";
+
+export interface ProposedAiAction {
+  kind: ProposedAiActionKind;
+  txType?: "EXPENSE" | "INCOME";
+  amount?: number;
+  currency?: Currency;
+  accountId?: string;
+  accountName?: string;
+  destinationAccountId?: string;
+  destinationAccountName?: string;
+  destinationAmount?: number;
+  categoryId?: string;
+  categoryName?: string;
+  description?: string;
+  notes?: string;
+  dateIso?: string;
+  debtType?: "RECEIVABLE" | "PAYABLE";
+  personName?: string;
+  reminderTitle?: string;
+  reminderRepeat?: ReminderRepeat;
+  remindAtIso?: string;
+}
+
+export interface AiUsageInfo {
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
+export interface AiStatusResponse {
+  enabled: boolean;
+  provider: "gemini" | "groq" | "none";
+  usage: AiUsageInfo;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  transcript?: string;
+  inScope: boolean;
+  proposedAction: ProposedAiAction | null;
+  usage: AiUsageInfo;
+  provider: "gemini" | "groq" | "guardrail";
+}

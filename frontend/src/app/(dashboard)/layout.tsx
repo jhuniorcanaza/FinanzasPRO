@@ -22,9 +22,11 @@ import {
   Settings,
   Share2,
   Shield,
+  Sparkles,
   Target,
   X,
 } from "lucide-react";
+import { FinlyAiDrawer } from "@/components/ai/FinlyAiDrawer";
 import { FinlyLogo } from "@/components/brand/FinlyLogo";
 import { UserProfileContext } from "@/components/UserProfileContext";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
@@ -77,6 +79,7 @@ export default function DashboardLayout({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [quickTxOpen, setQuickTxOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shellToast, setShellToast] = useState<string | null>(null);
 
@@ -224,6 +227,20 @@ export default function DashboardLayout({
     } catch {
       router.push("/transactions");
     }
+  }
+
+  async function openAiAssistant() {
+    setAiOpen(true);
+    try {
+      const [accs, cats] = await Promise.all([
+        accountsCache ? Promise.resolve(accountsCache) : apiFetch<AccountsResponse>("/accounts"),
+        categoriesCache.length > 0
+          ? Promise.resolve(categoriesCache)
+          : apiFetch<CategoryItem[]>("/categories"),
+      ]);
+      setAccountsCache(accs);
+      setCategoriesCache(cats);
+    } catch {}
   }
 
   async function handleAckReminder(id: string) {
@@ -516,6 +533,18 @@ export default function DashboardLayout({
             </div>
 
             <div className="relative flex items-center gap-2">
+              {pathname !== "/onboarding" && (
+                <button
+                  type="button"
+                  onClick={openAiAssistant}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400 hover:from-emerald-500/25 hover:to-cyan-500/25"
+                  title="Abrir Finly IA (Voz y Texto)"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Finly IA</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={togglePrivacyMode}
@@ -610,18 +639,43 @@ export default function DashboardLayout({
           <main className="flex-1 p-5 pb-24 md:p-8">{children}</main>
         </div>
 
-        {/* Global Floating Quick Add (+) Button (inspired by screenshots 3 & 4) */}
+        {/* Global Floating Buttons: Finly IA + Quick Add (+) */}
         {showFloatingAdd && (
-          <button
-            type="button"
-            onClick={openQuickTransaction}
-            className="fixed right-5 bottom-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-xl shadow-amber-500/25 transition hover:scale-105 hover:bg-amber-300 active:scale-95"
-            title="Registrar gasto o ingreso rápido"
-            aria-label="Registrar gasto o ingreso rápido"
-          >
-            <Plus className="h-7 w-7 stroke-[2.5]" />
-          </button>
+          <div className="fixed right-5 bottom-5 z-40 flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onClick={openAiAssistant}
+              className="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/50 bg-gradient-to-br from-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:scale-105 active:scale-95"
+              title="Finly IA — Habla o escribe tus gastos y consultas"
+              aria-label="Abrir Finly IA"
+            >
+              <Sparkles className="h-5 w-5 stroke-[2.2]" />
+            </button>
+            <button
+              type="button"
+              onClick={openQuickTransaction}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-xl shadow-amber-500/25 transition hover:scale-105 hover:bg-amber-300 active:scale-95"
+              title="Registrar gasto o ingreso rápido"
+              aria-label="Registrar gasto o ingreso rápido"
+            >
+              <Plus className="h-7 w-7 stroke-[2.5]" />
+            </button>
+          </div>
         )}
+
+        {/* Finly IA Assistant Drawer (Voice + Text) */}
+        <FinlyAiDrawer
+          open={aiOpen}
+          accounts={accountsCache?.accounts ?? []}
+          categories={categoriesCache}
+          defaultCurrency={profile?.defaultCurrency || "BOB"}
+          onClose={() => setAiOpen(false)}
+          onActionSaved={(msg) => {
+            showToast(msg);
+            refreshShellStats();
+            router.refresh();
+          }}
+        />
 
         {/* Global Quick Transaction Modal */}
         <TransactionFormModal

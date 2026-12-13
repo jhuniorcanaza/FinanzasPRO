@@ -12,6 +12,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { RemindersModule } from './modules/reminders/reminders.module';
 import { DebtsModule } from './modules/debts/debts.module';
+import { AiModule } from './modules/ai/ai.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { DebtsModule } from './modules/debts/debts.module';
     AdminModule,
     RemindersModule,
     DebtsModule,
+    AiModule,
   ],
 })
 export class AppModule {}

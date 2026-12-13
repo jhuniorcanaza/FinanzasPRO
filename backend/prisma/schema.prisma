@@ -132,6 +132,7 @@ model UserProfile {
   categories        Category[]
   transactions      Transaction[]
   resaleItems       ResaleItem[]
+  resaleSales       ResaleSale[]
   goals             Goal[]
   recurringExpenses RecurringExpense[]
   debts             Debt[]
@@ -163,6 +164,7 @@ model Account {
   transactions            Transaction[]      @relation("OriginAccount")
   destinationTransactions Transaction[]      @relation("DestinationAccount")
   recurringExpenses       RecurringExpense[]
+  resaleSales             ResaleSale[]
 
   @@index([userId])
   @@map("accounts")
@@ -221,6 +223,8 @@ model Transaction {
   category           Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   resaleItem         ResaleItem? @relation(fields: [resaleItemId], references: [id], onDelete: SetNull)
   goal               Goal?       @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  resaleSalesAsSale     ResaleSale[] @relation("SaleTransaction")
+  resaleSalesAsDelivery ResaleSale[] @relation("DeliveryTransaction")
 
   @@index([userId, date(sort: Desc)])
   @@index([userId, scope])
@@ -245,6 +249,8 @@ model ResaleItem {
   source          String?      @default("Facebook Marketplace")
   status          ResaleStatus @default(IN_STOCK)
   currency        Currency     @default(BOB)
+  quantity        Int          @default(1)
+  soldQuantity    Int          @default(0) @map("sold_quantity")
   purchasePrice   Decimal      @map("purchase_price") @db.Decimal(12, 2)
   purchaseDate    DateTime     @default(now()) @map("purchase_date") @db.Timestamptz(6)
   extraCostsTotal Decimal      @default(0) @map("extra_costs_total") @db.Decimal(12, 2)
@@ -258,10 +264,44 @@ model ResaleItem {
 
   user         UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
+  sales        ResaleSale[]
   debts        Debt[]
 
   @@index([userId, status])
   @@map("resale_items")
+}
+
+model ResaleSale {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  resaleItemId          String    @map("resale_item_id") @db.Uuid
+  quantity              Int       @default(1)
+  salePrice             Decimal   @map("sale_price") @db.Decimal(12, 2)
+  deliveryCost          Decimal   @default(0) @map("delivery_cost") @db.Decimal(12, 2)
+  allocatedCost         Decimal   @default(0) @map("allocated_cost") @db.Decimal(12, 2)
+  netProfit             Decimal   @default(0) @map("net_profit") @db.Decimal(12, 2)
+  currency              Currency  @default(BOB)
+  saleAccountId         String    @map("sale_account_id") @db.Uuid
+  saleTransactionId     String?   @map("sale_transaction_id") @db.Uuid
+  deliveryTransactionId String?   @map("delivery_transaction_id") @db.Uuid
+  buyerName             String?   @map("buyer_name")
+  notes                 String?
+  saleDate              DateTime  @default(now()) @map("sale_date") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resaleItem          ResaleItem   @relation(fields: [resaleItemId], references: [id], onDelete: Cascade)
+  saleAccount         Account      @relation(fields: [saleAccountId], references: [id], onDelete: Restrict)
+  saleTransaction     Transaction? @relation("SaleTransaction", fields: [saleTransactionId], references: [id], onDelete: SetNull)
+  deliveryTransaction Transaction? @relation("DeliveryTransaction", fields: [deliveryTransactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, saleDate(sort: Desc)])
+  @@index([resaleItemId])
+  @@index([saleAccountId])
+  @@index([saleTransactionId])
+  @@index([deliveryTransactionId])
+  @@map("resale_sales")
 }
 
 // ==========================================

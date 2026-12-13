@@ -2,10 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsDateString,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -30,7 +32,22 @@ export class DeliveryCostDto {
 }
 
 export class SellResaleItemDto {
-  @ApiProperty({ example: 300 })
+  @ApiPropertyOptional({
+    example: 1,
+    default: 1,
+    description: 'Cantidad de unidades vendidas en esta operación',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'La cantidad vendida debe ser un número entero.' })
+  @Min(1, { message: 'Debes vender al menos 1 unidad.' })
+  @Max(10000, { message: 'Cantidad inválida.' })
+  quantity?: number;
+
+  @ApiProperty({
+    example: 450,
+    description: 'Monto TOTAL cobrado por esta venta (por las unidades vendidas ahora)',
+  })
   @Type(() => Number)
   @IsNumber(
     { maxDecimalPlaces: 2 },

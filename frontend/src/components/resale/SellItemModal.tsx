@@ -27,6 +27,7 @@ export function SellItemModal({
     [accounts, item],
   );
 
+  const [sellQuantity, setSellQuantity] = useState("1");
   const [salePrice, setSalePrice] = useState("");
   const [saleAccountId, setSaleAccountId] = useState("");
   const [buyerName, setBuyerName] = useState("");
@@ -41,6 +42,7 @@ export function SellItemModal({
   useEffect(() => {
     if (!item) return;
     setError(null);
+    setSellQuantity("1");
     setSalePrice("");
     setBuyerName("");
     setNotes("");
@@ -55,18 +57,37 @@ export function SellItemModal({
 
   if (!item) return null;
 
+  const isMultiUnit = item.quantity > 1;
+  const maxQty = Math.max(1, item.remainingQuantity || 1);
+  const qtyToSell = Math.min(
+    maxQty,
+    Math.max(1, Math.floor(Number(sellQuantity) || 1)),
+  );
+
   const numSale = Number(salePrice);
   const numDelivery = includeDelivery ? Number(deliveryAmount) : 0;
   const safeDelivery =
     Number.isFinite(numDelivery) && numDelivery > 0 ? numDelivery : 0;
-  const finalTotalCost = Number((item.totalInvested + safeDelivery).toFixed(2));
+
+  // Exact allocated cost basis matching backend zero-drift math
+  const allocatedCostForThisSale =
+    qtyToSell >= maxQty
+      ? item.remainingCapitalInStock
+      : Number(((item.lotBaseCost * qtyToSell) / item.quantity).toFixed(2));
+
+  const finalCostForThisSale = Number(
+    (allocatedCostForThisSale + safeDelivery).toFixed(2),
+  );
   const hasValidSale = Number.isFinite(numSale) && numSale > 0;
+  const unitSalePreview = hasValidSale
+    ? Number((numSale / qtyToSell).toFixed(2))
+    : 0;
   const projectedProfit = hasValidSale
-    ? Number((numSale - finalTotalCost).toFixed(2))
+    ? Number((numSale - finalCostForThisSale).toFixed(2))
     : 0;
   const projectedRoi =
-    hasValidSale && finalTotalCost > 0
-      ? Number(((projectedProfit / finalTotalCost) * 100).toFixed(1))
+    hasValidSale && finalCostForThisSale > 0
+      ? Number(((projectedProfit / finalCostForThisSale) * 100).toFixed(1))
       : 0;
 
   async function handleSubmit(e: FormEvent) {
@@ -76,6 +97,10 @@ export function SellItemModal({
 
     if (!hasValidSale) {
       setError("Ingresa un precio de venta mayor a 0.");
+      return;
+    }
+    if (qtyToSell < 1 || qtyToSell > maxQty) {
+      setError(`Solo quedan ${maxQty} unidad(es) disponibles para vender.`);
       return;
     }
     if (!saleAccountId) {
@@ -92,6 +117,7 @@ export function SellItemModal({
       await apiFetch(`/resale/${item.id}/sell`, {
         method: "POST",
         body: JSON.stringify({
+          quantity: qtyToSell,
           salePrice: Number(numSale.toFixed(2)),
           saleAccountId,
           ...(buyerName.trim() ? { buyerName: buyerName.trim() } : {}),
@@ -107,8 +133,11 @@ export function SellItemModal({
             : {}),
         }),
       });
+      const remainingAfter = maxQty - qtyToSell;
       onSold(
-        `¡"${item.name}" vendido! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
+        isMultiUnit
+          ? `¡Venta de ${qtyToSell}x "${item.name}" registrada! Ganancia: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}${remainingAfter > 0 ? ` · Quedan ${remainingAfter} en stock.` : " · Lote vendido por completo."}`
+          : `¡"${item.name}" vendido! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
       );
       onClose();
     } catch (err) {
@@ -127,10 +156,26 @@ export function SellItemModal({
           <div>
             <h2 className="text-lg font-bold text-white">Registrar venta</h2>
             <p className="text-xs text-slate-400">
-              {item.name} · Invertido hasta hoy:{" "}
-              <span className="font-semibold text-amber-300">
-                {formatMoney(item.totalInvested, item.currency)}
-              </span>
+              {item.name} ·{" "}
+              {isMultiUnit ? (
+                <>
+                  Stock disponible:{" "}
+                  <span className="font-semibold text-sky-300">
+                    {item.remainingQuantity} de {item.quantity}
+                  </span>{" "}
+                  · Costo c/u:{" "}
+                  <span className="font-semibold text-amber-300">
+                    {formatMoney(item.unitCost, item.currency)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Invertido hasta hoy:{" "}
+                  <span className="font-semibold text-amber-300">
+                    {formatMoney(item.lotBaseCost, item.currency)}
+                  </span>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -143,10 +188,70 @@ export function SellItemModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Quantity picker for multi-unit lots */}
+          {isMultiUnit && (
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-sky-200">
+                  ¿Cuántas unidades estás vendiendo ahora?
+                </label>
+                <span className="text-[11px] text-sky-300">
+                  Disponibles: {maxQty}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max={maxQty}
+                  required
+                  value={sellQuantity}
+                  onChange={(e) => setSellQuantity(e.target.value)}
+                  className="w-24 rounded-lg border border-sky-500/40 bg-slate-950 px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-emerald-500"
+                />
+
+                {[1, 2, 3]
+                  .filter((n) => n < maxQty)
+                  .map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setSellQuantity(String(n))}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        qtyToSell === n
+                          ? "bg-sky-400 text-slate-950"
+                          : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {n} {n === 1 ? "unid." : "unid."}
+                    </button>
+                  ))}
+
+                {maxQty > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSellQuantity(String(maxQty))}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                      qtyToSell === maxQty
+                        ? "bg-emerald-500 text-slate-950"
+                        : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    Todas ({maxQty})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Precio de venta ({item.currency === "USD" ? "USD" : "Bs"})
+                {qtyToSell > 1
+                  ? `Monto total cobrado por ${qtyToSell} unid. (${item.currency === "USD" ? "USD" : "Bs"})`
+                  : `Precio de venta (${item.currency === "USD" ? "USD" : "Bs"})`}
               </label>
               <input
                 type="number"
@@ -156,9 +261,17 @@ export function SellItemModal({
                 autoFocus
                 value={salePrice}
                 onChange={(e) => setSalePrice(e.target.value)}
-                placeholder="Ej. 300.00"
+                placeholder={isMultiUnit ? "Ej. 450.00" : "Ej. 300.00"}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
               />
+              {qtyToSell > 1 && hasValidSale && (
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Equivale a{" "}
+                  <span className="font-semibold text-sky-300">
+                    {formatMoney(unitSalePreview, item.currency)} c/u
+                  </span>
+                </p>
+              )}
             </div>
 
             <div>
@@ -189,7 +302,7 @@ export function SellItemModal({
                 onChange={(e) => setIncludeDelivery(e.target.checked)}
                 className="h-4 w-4 accent-emerald-500"
               />
-              ¿Gastaste en pasajes o envío para entregarlo?
+              ¿Gastaste en pasajes o envío para entregar esta venta?
             </label>
 
             {includeDelivery && (
@@ -235,13 +348,17 @@ export function SellItemModal({
               }`}
             >
               <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>Capital recuperado (Compra + Costos):</span>
-                <span>{formatMoney(finalTotalCost, item.currency)}</span>
+                <span>
+                  {isMultiUnit
+                    ? `Costo asignado (${qtyToSell} unid.${safeDelivery > 0 ? " + entrega" : ""}):`
+                    : "Capital recuperado (Compra + Costos):"}
+                </span>
+                <span>{formatMoney(finalCostForThisSale, item.currency)}</span>
               </div>
               <div className="mt-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
                   <TrendingUp className="h-4 w-4 text-emerald-400" />
-                  Ganancia neta real:
+                  Ganancia neta de esta venta:
                 </span>
                 <span
                   className={`text-lg font-bold ${
@@ -304,7 +421,11 @@ export function SellItemModal({
               disabled={submitting}
               className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
             >
-              {submitting ? "Registrando venta..." : "Confirmar venta"}
+              {submitting
+                ? "Registrando venta..."
+                : isMultiUnit
+                  ? `Confirmar venta (${qtyToSell}x)`
+                  : "Confirmar venta"}
             </button>
           </div>
         </form>

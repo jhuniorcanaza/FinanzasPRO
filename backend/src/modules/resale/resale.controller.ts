@@ -118,7 +118,8 @@ export class ResaleController {
 
   @Post(':id/sell')
   @ApiOperation({
-    summary: 'Vender equipo, acreditar el pago a la cuenta elegida y calcular ganancia neta real',
+    summary:
+      'Vender 1 o más unidades de un producto/lote, acreditar el pago y calcular ganancia neta real',
   })
   sell(
     @CurrentUser() user: AuthenticatedUser,
@@ -128,9 +129,23 @@ export class ResaleController {
     return this.resaleService.sell(user.id, id, dto);
   }
 
+  @Delete(':id/sales/:saleId')
+  @ApiOperation({
+    summary:
+      'Revertir una venta parcial específica, devolver unidades al stock y restaurar el saldo del banco',
+  })
+  revertSingleSale(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('saleId', new ParseUUIDPipe()) saleId: string,
+  ) {
+    return this.resaleService.revertSaleById(user.id, id, saleId);
+  }
+
   @Post(':id/revert-sale')
   @ApiOperation({
-    summary: 'Revertir venta y regresar el equipo a stock restaurando el saldo del banco',
+    summary:
+      'Revertir la última venta registrada y regresar las unidades a stock restaurando el saldo del banco',
   })
   revertSale(
     @CurrentUser() user: AuthenticatedUser,

@@ -23,42 +23,128 @@ function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   return Number(Number(value).toFixed(2));
 }
 
+function round2(n: number): number {
+  return Number(n.toFixed(2));
+}
+
 function daysBetween(start: Date, end: Date): number {
   const diffMs = Math.max(0, end.getTime() - start.getTime());
   return Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
 }
 
+const RESALE_ITEM_INCLUDE = {
+  transactions: {
+    include: {
+      account: {
+        select: { id: true, name: true, currency: true, color: true },
+      },
+    },
+  },
+  sales: {
+    include: {
+      saleAccount: {
+        select: { id: true, name: true, currency: true, color: true },
+      },
+    },
+    orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }],
+  },
+} satisfies Prisma.ResaleItemInclude;
+
+type FullResaleItem = Prisma.ResaleItemGetPayload<{
+  include: typeof RESALE_ITEM_INCLUDE;
+}>;
+
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+
 @Injectable()
 export class ResaleService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private formatItem(
-    item: Prisma.ResaleItemGetPayload<{
-      include: {
-        transactions: {
-          include: {
-            account: {
-              select: { id: true; name: true; currency: true; color: true };
-            };
-          };
-        };
-      };
-    }>,
-  ) {
+  private formatItem(item: FullResaleItem) {
+    const quantity = Math.max(1, item.quantity || 1);
+    const salesList = item.sales ?? [];
+    const soldQuantity =
+      salesList.length > 0
+        ? salesList.reduce((acc, s) => acc + s.quantity, 0)
+        : Math.min(quantity, Math.max(0, item.soldQuantity || 0));
+    const remainingQuantity = Math.max(0, quantity - soldQuantity);
+
     const purchasePrice = toNumber(item.purchasePrice);
     const extraCostsTotal = toNumber(item.extraCostsTotal);
-    const totalInvested = Number((purchasePrice + extraCostsTotal).toFixed(2));
+    const totalDeliveryCosts = round2(
+      salesList.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
+    );
+    const lotExtraCostsTotal = round2(
+      Math.max(0, extraCostsTotal - totalDeliveryCosts),
+    );
+    const lotBaseCost = round2(purchasePrice + lotExtraCostsTotal);
+    const totalInvested = round2(purchasePrice + extraCostsTotal);
+
+    const unitPurchasePrice = round2(purchasePrice / quantity);
+    const unitCost = round2(lotBaseCost / quantity);
+
+    const totalAllocatedCostSold = round2(
+      salesList.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
+    );
+    const remainingCapitalInStock =
+      remainingQuantity === 0
+        ? 0
+        : salesList.length > 0
+          ? round2(Math.max(0, lotBaseCost - totalAllocatedCostSold))
+          : round2((lotBaseCost * remainingQuantity) / quantity);
+
     const salePrice =
       item.salePrice !== null ? toNumber(item.salePrice) : null;
     const netProfit =
       item.netProfit !== null ? toNumber(item.netProfit) : null;
+
+    // ROI computed on actual cost basis of units sold so partial sales report true margin
+    const costBasisOfSold =
+      salesList.length > 0
+        ? round2(totalAllocatedCostSold + totalDeliveryCosts)
+        : totalInvested;
     const roiPercent =
-      netProfit !== null && totalInvested > 0
-        ? Number(((netProfit / totalInvested) * 100).toFixed(1))
+      netProfit !== null && costBasisOfSold > 0
+        ? Number(((netProfit / costBasisOfSold) * 100).toFixed(1))
         : null;
 
-    const endDate = item.saleDate ?? new Date();
+    const endDate =
+      remainingQuantity === 0 && item.saleDate ? item.saleDate : new Date();
     const daysInStock = daysBetween(item.purchaseDate, endDate);
+
+    const deliveryTxIds = new Set(
+      salesList.map((s) => s.deliveryTransactionId).filter(Boolean),
+    );
+
+    const formattedSales = [...salesList]
+      .sort((a, b) => b.saleDate.getTime() - a.saleDate.getTime())
+      .map((s) => {
+        const sPrice = toNumber(s.salePrice);
+        const sDeliv = toNumber(s.deliveryCost);
+        const sAlloc = toNumber(s.allocatedCost);
+        const sProfit = toNumber(s.netProfit);
+        const sCostBasis = round2(sAlloc + sDeliv);
+        return {
+          id: s.id,
+          quantity: s.quantity,
+          salePrice: sPrice,
+          unitSalePrice: round2(sPrice / Math.max(1, s.quantity)),
+          deliveryCost: sDeliv,
+          allocatedCost: sAlloc,
+          netProfit: sProfit,
+          roiPercent:
+            sCostBasis > 0
+              ? Number(((sProfit / sCostBasis) * 100).toFixed(1))
+              : 0,
+          currency: s.currency,
+          saleDate: s.saleDate,
+          buyerName: s.buyerName,
+          notes: s.notes,
+          saleAccount: s.saleAccount,
+          saleTransactionId: s.saleTransactionId,
+          deliveryTransactionId: s.deliveryTransactionId,
+        };
+      });
 
     return {
       id: item.id,
@@ -68,10 +154,18 @@ export class ResaleService {
       source: item.source,
       status: item.status,
       currency: item.currency,
+      quantity,
+      soldQuantity,
+      remainingQuantity,
+      unitPurchasePrice,
+      unitCost,
       purchasePrice,
       purchaseDate: item.purchaseDate,
       extraCostsTotal,
+      lotExtraCostsTotal,
+      lotBaseCost,
       totalInvested,
+      remainingCapitalInStock,
       salePrice,
       saleDate: item.saleDate,
       netProfit,
@@ -81,8 +175,9 @@ export class ResaleService {
       notes: item.notes,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      sales: formattedSales,
       transactions: item.transactions
-        .sort((a, b) => a.date.getTime() - b.date.getTime())
+        .sort((a, b) => b.date.getTime() - a.date.getTime())
         .map((tx) => ({
           id: tx.id,
           type: tx.type,
@@ -91,9 +186,105 @@ export class ResaleService {
           description: tx.description,
           notes: tx.notes,
           date: tx.date,
+          isSaleDeliveryCost: deliveryTxIds.has(tx.id),
           account: tx.account,
         })),
     };
+  }
+
+  private async recalculateLotFinancials(
+    tx: Prisma.TransactionClient,
+    itemId: string,
+  ): Promise<FullResaleItem> {
+    const item = await tx.resaleItem.findUniqueOrThrow({
+      where: { id: itemId },
+      include: RESALE_ITEM_INCLUDE,
+    });
+
+    const quantity = Math.max(1, item.quantity || 1);
+    const sales = item.sales;
+
+    const totalDeliveryCosts = round2(
+      sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
+    );
+    const lotExtraCosts = round2(
+      Math.max(0, toNumber(item.extraCostsTotal) - totalDeliveryCosts),
+    );
+    const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
+
+    let runningQty = 0;
+    let runningAllocated = 0;
+    let totalSalePrice = 0;
+    let totalNetProfit = 0;
+    let latestSaleDate: Date | null = null;
+    const distinctBuyers = new Set<string>();
+
+    for (const sale of sales) {
+      const nextRunningQty = runningQty + sale.quantity;
+      const allocatedCost =
+        nextRunningQty >= quantity
+          ? round2(Math.max(0, lotBaseCost - runningAllocated))
+          : round2((lotBaseCost * sale.quantity) / quantity);
+
+      const sPrice = toNumber(sale.salePrice);
+      const sDeliv = toNumber(sale.deliveryCost);
+      const netProfit = round2(sPrice - sDeliv - allocatedCost);
+
+      if (
+        toNumber(sale.allocatedCost) !== allocatedCost ||
+        toNumber(sale.netProfit) !== netProfit
+      ) {
+        await tx.resaleSale.update({
+          where: { id: sale.id },
+          data: {
+            allocatedCost: new Prisma.Decimal(allocatedCost),
+            netProfit: new Prisma.Decimal(netProfit),
+          },
+        });
+      }
+
+      runningQty = nextRunningQty;
+      runningAllocated = round2(runningAllocated + allocatedCost);
+      totalSalePrice = round2(totalSalePrice + sPrice);
+      totalNetProfit = round2(totalNetProfit + netProfit);
+      if (!latestSaleDate || sale.saleDate > latestSaleDate) {
+        latestSaleDate = sale.saleDate;
+      }
+      if (sale.buyerName?.trim()) {
+        distinctBuyers.add(sale.buyerName.trim());
+      }
+    }
+
+    const nextStatus =
+      runningQty >= quantity
+        ? ResaleStatus.SOLD
+        : item.status === ResaleStatus.SOLD
+          ? ResaleStatus.IN_STOCK
+          : item.status;
+
+    const buyerSummary =
+      sales.length === 0
+        ? null
+        : sales.length === 1
+          ? sales[0].buyerName
+          : distinctBuyers.size === 1
+            ? Array.from(distinctBuyers)[0]
+            : `${sales.length} ventas`;
+
+    return tx.resaleItem.update({
+      where: { id: item.id },
+      data: {
+        soldQuantity: runningQty,
+        status: nextStatus,
+        salePrice:
+          runningQty > 0 ? new Prisma.Decimal(totalSalePrice) : null,
+        netProfit:
+          runningQty > 0 ? new Prisma.Decimal(totalNetProfit) : null,
+        saleDate: runningQty > 0 ? latestSaleDate : null,
+        buyerName: buyerSummary,
+      },
+      include: RESALE_ITEM_INCLUDE,
+    });
   }
 
   async findAll(
@@ -107,21 +298,12 @@ export class ResaleService {
   ) {
     const currency = query.currency ?? Currency.BOB;
 
-    // Fetch all items in selected currency for exact summary KPIs
     const allItems = await this.prisma.resaleItem.findMany({
       where: {
         userId,
         currency,
       },
-      include: {
-        transactions: {
-          include: {
-            account: {
-              select: { id: true, name: true, currency: true, color: true },
-            },
-          },
-        },
-      },
+      include: RESALE_ITEM_INCLUDE,
       orderBy: [{ status: 'asc' }, { purchaseDate: 'desc' }],
     });
 
@@ -129,45 +311,65 @@ export class ResaleService {
       getTimeZoneBoundaries(timeZone);
 
     let activeItemsCount = 0;
+    let totalUnitsInStock = 0;
     let soldItemsCount = 0;
+    let totalUnitsSold = 0;
     let capitalInStock = 0;
     let profitToday = 0;
     let profitThisWeek = 0;
     let profitThisMonth = 0;
     let profitAllTime = 0;
     let revenueThisMonth = 0;
-    let totalInvestedSold = 0;
+    let totalCostBasisSold = 0;
 
-    for (const item of allItems) {
-      const invested = toNumber(item.purchasePrice) + toNumber(item.extraCostsTotal);
-      if (item.status === ResaleStatus.SOLD) {
-        soldItemsCount += 1;
-        const profit = toNumber(item.netProfit);
-        const sale = toNumber(item.salePrice);
-        profitAllTime += profit;
-        totalInvestedSold += invested;
+    const formattedAll = allItems.map((item) => this.formatItem(item));
 
-        const soldAt = item.saleDate ?? item.updatedAt;
-        if (soldAt >= startOfToday) profitToday += profit;
-        if (soldAt >= startOfWeek) profitThisWeek += profit;
-        if (soldAt >= startOfMonth) {
-          profitThisMonth += profit;
-          revenueThisMonth += sale;
-        }
-      } else {
+    for (const f of formattedAll) {
+      totalUnitsSold += f.soldQuantity;
+
+      if (f.remainingQuantity > 0) {
         activeItemsCount += 1;
-        capitalInStock += invested;
+        totalUnitsInStock += f.remainingQuantity;
+        capitalInStock += f.remainingCapitalInStock;
+      } else {
+        soldItemsCount += 1;
+      }
+
+      if (f.sales.length > 0) {
+        for (const s of f.sales) {
+          profitAllTime += s.netProfit;
+          totalCostBasisSold += s.allocatedCost + s.deliveryCost;
+
+          const soldAt = new Date(s.saleDate);
+          if (soldAt >= startOfToday) profitToday += s.netProfit;
+          if (soldAt >= startOfWeek) profitThisWeek += s.netProfit;
+          if (soldAt >= startOfMonth) {
+            profitThisMonth += s.netProfit;
+            revenueThisMonth += s.salePrice;
+          }
+        }
+      } else if (f.status === ResaleStatus.SOLD && f.netProfit !== null) {
+        // Legacy fallback if an item was SOLD without resale_sales row
+        profitAllTime += f.netProfit;
+        totalCostBasisSold += f.totalInvested;
+        const soldAt = new Date(f.saleDate ?? f.updatedAt);
+        if (soldAt >= startOfToday) profitToday += f.netProfit;
+        if (soldAt >= startOfWeek) profitThisWeek += f.netProfit;
+        if (soldAt >= startOfMonth) {
+          profitThisMonth += f.netProfit;
+          revenueThisMonth += f.salePrice ?? 0;
+        }
       }
     }
 
     const averageRoiPercent =
-      totalInvestedSold > 0
-        ? Number(((profitAllTime / totalInvestedSold) * 100).toFixed(1))
+      totalCostBasisSold > 0
+        ? Number(((profitAllTime / totalCostBasisSold) * 100).toFixed(1))
         : 0;
 
     const searchLower = query.search?.trim().toLowerCase() ?? '';
-    const filtered = allItems.filter((item) => {
-      if (query.status === 'ACTIVE' && item.status === ResaleStatus.SOLD) {
+    const filtered = formattedAll.filter((item) => {
+      if (query.status === 'ACTIVE' && item.remainingQuantity === 0) {
         return false;
       }
       if (
@@ -179,7 +381,13 @@ export class ResaleService {
         return false;
       }
       if (searchLower) {
-        const hay = [item.name, item.source, item.buyerName, item.notes]
+        const hay = [
+          item.name,
+          item.source,
+          item.buyerName,
+          item.notes,
+          ...item.sales.map((s) => s.buyerName),
+        ]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -189,17 +397,19 @@ export class ResaleService {
     });
 
     return {
-      items: filtered.map((item) => this.formatItem(item)),
+      items: filtered,
       summary: {
         currency,
         activeItemsCount,
+        totalUnitsInStock,
         soldItemsCount,
-        capitalInStock: Number(capitalInStock.toFixed(2)),
-        profitToday: Number(profitToday.toFixed(2)),
-        profitThisWeek: Number(profitThisWeek.toFixed(2)),
-        profitThisMonth: Number(profitThisMonth.toFixed(2)),
-        profitAllTime: Number(profitAllTime.toFixed(2)),
-        revenueThisMonth: Number(revenueThisMonth.toFixed(2)),
+        totalUnitsSold,
+        capitalInStock: round2(capitalInStock),
+        profitToday: round2(profitToday),
+        profitThisWeek: round2(profitThisWeek),
+        profitThisMonth: round2(profitThisMonth),
+        profitAllTime: round2(profitAllTime),
+        revenueThisMonth: round2(revenueThisMonth),
         averageRoiPercent,
       },
     };
@@ -208,25 +418,18 @@ export class ResaleService {
   async findOne(userId: string, id: string) {
     const item = await this.prisma.resaleItem.findFirst({
       where: { id, userId },
-      include: {
-        transactions: {
-          include: {
-            account: {
-              select: { id: true, name: true, currency: true, color: true },
-            },
-          },
-        },
-      },
+      include: RESALE_ITEM_INCLUDE,
     });
 
     if (!item) {
-      throw new NotFoundException('Equipo no encontrado en tu inventario.');
+      throw new NotFoundException('Producto no encontrado en tu inventario.');
     }
 
     return this.formatItem(item);
   }
 
   async create(userId: string, dto: CreateResaleItemDto) {
+    const quantity = dto.quantity ?? 1;
     const purchasePrice = new Prisma.Decimal(dto.purchasePrice);
     const purchaseDate = dto.purchaseDate
       ? new Date(dto.purchaseDate)
@@ -259,7 +462,6 @@ export class ResaleService {
 
       const itemCurrency = purchaseAccount.currency;
 
-      // Aggregate total required debit per account
       const debitByAccount = new Map<string, Prisma.Decimal>();
       debitByAccount.set(purchaseAccount.id, purchasePrice);
 
@@ -278,7 +480,7 @@ export class ResaleService {
         }
         if (extraAcc.currency !== itemCurrency) {
           throw new BadRequestException(
-            `La cuenta "${extraAcc.name}" está en ${extraAcc.currency}, pero el equipo se registra en ${itemCurrency}. Usa cuentas en la misma moneda.`,
+            `La cuenta "${extraAcc.name}" está en ${extraAcc.currency}, pero el producto se registra en ${itemCurrency}. Usa cuentas en la misma moneda.`,
           );
         }
         const extraAmt = new Prisma.Decimal(extra.amount);
@@ -287,7 +489,6 @@ export class ResaleService {
         debitByAccount.set(extraAcc.id, prev.add(extraAmt));
       }
 
-      // Check sufficient balances on all debited accounts
       for (const [accId, totalDebit] of debitByAccount.entries()) {
         const acc = accountMap.get(accId)!;
         if (
@@ -300,7 +501,6 @@ export class ResaleService {
         }
       }
 
-      // Apply atomic balance deductions
       for (const [accId, totalDebit] of debitByAccount.entries()) {
         await tx.account.update({
           where: { id: accId },
@@ -318,6 +518,8 @@ export class ResaleService {
           imageUrl: dto.imageUrl?.trim() || null,
           status: dto.status ?? ResaleStatus.IN_STOCK,
           currency: itemCurrency,
+          quantity,
+          soldQuantity: 0,
           purchasePrice,
           purchaseDate,
           extraCostsTotal,
@@ -325,7 +527,7 @@ export class ResaleService {
         },
       });
 
-      // Purchase transaction (scope = RESALE so it does NOT pollute personal expenses!)
+      const qtySuffix = quantity > 1 ? ` (${quantity} unid.)` : '';
       await tx.transaction.create({
         data: {
           userId,
@@ -335,13 +537,12 @@ export class ResaleService {
           currency: itemCurrency,
           accountId: purchaseAccount.id,
           resaleItemId: item.id,
-          description: `Compra inventario: ${cleanName}`,
+          description: `Compra inventario: ${cleanName}${qtySuffix}`,
           notes: dto.source?.trim() || null,
           date: purchaseDate,
         },
       });
 
-      // Initial extra costs transactions (e.g. pasajes en Efectivo)
       for (const extra of initialExtras) {
         await tx.transaction.create({
           data: {
@@ -360,19 +561,11 @@ export class ResaleService {
 
       const fullItem = await tx.resaleItem.findUniqueOrThrow({
         where: { id: item.id },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
+        include: RESALE_ITEM_INCLUDE,
       });
 
       return this.formatItem(fullItem);
-    });
+    }, TX_OPTIONS);
   }
 
   async update(userId: string, id: string, dto: UpdateResaleItemDto) {
@@ -381,12 +574,12 @@ export class ResaleService {
     });
 
     if (!item) {
-      throw new NotFoundException('Equipo no encontrado.');
+      throw new NotFoundException('Producto no encontrado.');
     }
 
     if (item.status === ResaleStatus.SOLD && dto.status) {
       throw new BadRequestException(
-        'Este equipo ya figura como vendido. Si quieres cambiarlo a stock, usa "Revertir venta".',
+        'Todas las unidades de este producto ya figuran vendidas. Si quieres devolver unidades al stock, revierte una venta.',
       );
     }
 
@@ -406,15 +599,7 @@ export class ResaleService {
           ? { notes: dto.notes ? dto.notes.trim() : null }
           : {}),
       },
-      include: {
-        transactions: {
-          include: {
-            account: {
-              select: { id: true, name: true, currency: true, color: true },
-            },
-          },
-        },
-      },
+      include: RESALE_ITEM_INCLUDE,
     });
 
     return this.formatItem(updated);
@@ -428,7 +613,7 @@ export class ResaleService {
         where: { id: itemId, userId },
       });
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
+        throw new NotFoundException('Producto no encontrado.');
       }
 
       const account = await tx.account.findFirst({
@@ -442,7 +627,7 @@ export class ResaleService {
       }
       if (account.currency !== item.currency) {
         throw new BadRequestException(
-          `El equipo está en ${item.currency} pero la cuenta "${account.name}" está en ${account.currency}.`,
+          `El producto está en ${item.currency} pero la cuenta "${account.name}" está en ${account.currency}.`,
         );
       }
       if (
@@ -474,31 +659,14 @@ export class ResaleService {
         },
       });
 
-      const newExtraTotal = item.extraCostsTotal.add(amount);
-      const recalculatedProfit =
-        item.status === ResaleStatus.SOLD && item.salePrice !== null
-          ? item.salePrice.sub(item.purchasePrice.add(newExtraTotal))
-          : item.netProfit;
-
-      const updated = await tx.resaleItem.update({
+      await tx.resaleItem.update({
         where: { id: item.id },
-        data: {
-          extraCostsTotal: newExtraTotal,
-          netProfit: recalculatedProfit,
-        },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
+        data: { extraCostsTotal: { increment: amount } },
       });
 
-      return this.formatItem(updated);
-    });
+      const recalculated = await this.recalculateLotFinancials(tx, item.id);
+      return this.formatItem(recalculated);
+    }, TX_OPTIONS);
   }
 
   async linkExistingExpense(
@@ -511,7 +679,7 @@ export class ResaleService {
         where: { id: itemId, userId },
       });
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
+        throw new NotFoundException('Producto no encontrado.');
       }
 
       const existingTx = await tx.transaction.findFirst({
@@ -526,16 +694,15 @@ export class ResaleService {
         existingTx.resaleItemId !== null
       ) {
         throw new BadRequestException(
-          'Solo puedes vincular un gasto personal que aún no pertenezca a ningún equipo.',
+          'Solo puedes vincular un gasto personal que aún no pertenezca a ningún producto.',
         );
       }
       if (existingTx.currency !== item.currency) {
         throw new BadRequestException(
-          `El gasto está en ${existingTx.currency} pero el equipo está en ${item.currency}.`,
+          `El gasto está en ${existingTx.currency} pero el producto está en ${item.currency}.`,
         );
       }
 
-      // Reclassify without touching account balance (already deducted!)
       await tx.transaction.update({
         where: { id: existingTx.id },
         data: {
@@ -548,31 +715,14 @@ export class ResaleService {
         },
       });
 
-      const newExtraTotal = item.extraCostsTotal.add(existingTx.amount);
-      const recalculatedProfit =
-        item.status === ResaleStatus.SOLD && item.salePrice !== null
-          ? item.salePrice.sub(item.purchasePrice.add(newExtraTotal))
-          : item.netProfit;
-
-      const updated = await tx.resaleItem.update({
+      await tx.resaleItem.update({
         where: { id: item.id },
-        data: {
-          extraCostsTotal: newExtraTotal,
-          netProfit: recalculatedProfit,
-        },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
+        data: { extraCostsTotal: { increment: existingTx.amount } },
       });
 
-      return this.formatItem(updated);
-    });
+      const recalculated = await this.recalculateLotFinancials(tx, item.id);
+      return this.formatItem(recalculated);
+    }, TX_OPTIONS);
   }
 
   async removeExtraCost(userId: string, itemId: string, transactionId: string) {
@@ -581,7 +731,7 @@ export class ResaleService {
         where: { id: itemId, userId },
       });
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
+        throw new NotFoundException('Producto no encontrado.');
       }
 
       const costTx = await tx.transaction.findFirst({
@@ -596,10 +746,25 @@ export class ResaleService {
         throw new NotFoundException('Costo extra no encontrado.');
       }
 
+      // If this cost was a delivery cost attached to a specific sale, update that sale too
+      const attachedSale = await tx.resaleSale.findFirst({
+        where: { deliveryTransactionId: costTx.id, userId },
+      });
+
       await tx.account.update({
         where: { id: costTx.accountId },
         data: { currentBalance: { increment: costTx.amount } },
       });
+
+      if (attachedSale) {
+        await tx.resaleSale.update({
+          where: { id: attachedSale.id },
+          data: {
+            deliveryCost: new Prisma.Decimal(0),
+            deliveryTransactionId: null,
+          },
+        });
+      }
 
       await tx.transaction.delete({ where: { id: costTx.id } });
 
@@ -607,30 +772,15 @@ export class ResaleService {
         new Prisma.Decimal(0),
         item.extraCostsTotal.sub(costTx.amount),
       );
-      const recalculatedProfit =
-        item.status === ResaleStatus.SOLD && item.salePrice !== null
-          ? item.salePrice.sub(item.purchasePrice.add(newExtraTotal))
-          : item.netProfit;
 
-      const updated = await tx.resaleItem.update({
+      await tx.resaleItem.update({
         where: { id: item.id },
-        data: {
-          extraCostsTotal: newExtraTotal,
-          netProfit: recalculatedProfit,
-        },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
+        data: { extraCostsTotal: newExtraTotal },
       });
 
-      return this.formatItem(updated);
-    });
+      const recalculated = await this.recalculateLotFinancials(tx, item.id);
+      return this.formatItem(recalculated);
+    }, TX_OPTIONS);
   }
 
   async sell(userId: string, itemId: string, dto: SellResaleItemDto) {
@@ -638,19 +788,53 @@ export class ResaleService {
     const saleDate = dto.saleDate ? new Date(dto.saleDate) : new Date();
 
     return this.prisma.$transaction(async (tx) => {
-      const item = await tx.resaleItem.findFirst({
-        where: { id: itemId, userId },
-      });
+      const neededAccIds = Array.from(
+        new Set([
+          dto.saleAccountId,
+          ...(dto.deliveryCost ? [dto.deliveryCost.accountId] : []),
+        ]),
+      );
+
+      const [item, fetchedAccounts] = await Promise.all([
+        tx.resaleItem.findFirst({
+          where: { id: itemId, userId },
+          include: {
+            sales: {
+              orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }],
+            },
+          },
+        }),
+        tx.account.findMany({
+          where: { userId, id: { in: neededAccIds } },
+        }),
+      ]);
+
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
-      }
-      if (item.status === ResaleStatus.SOLD) {
-        throw new BadRequestException('Este equipo ya fue vendido.');
+        throw new NotFoundException('Producto no encontrado.');
       }
 
-      const saleAccount = await tx.account.findFirst({
-        where: { id: dto.saleAccountId, userId },
-      });
+      const accMap = new Map(fetchedAccounts.map((a) => [a.id, a]));
+      const totalQty = Math.max(1, item.quantity || 1);
+      const alreadySold =
+        item.sales.length > 0
+          ? item.sales.reduce((sum, s) => sum + s.quantity, 0)
+          : item.soldQuantity || 0;
+      const remainingQty = Math.max(0, totalQty - alreadySold);
+
+      if (remainingQty <= 0 || item.status === ResaleStatus.SOLD) {
+        throw new BadRequestException(
+          'Todas las unidades de este producto ya fueron vendidas.',
+        );
+      }
+
+      const qtyToSell = dto.quantity ?? 1;
+      if (qtyToSell < 1 || qtyToSell > remainingQty) {
+        throw new BadRequestException(
+          `Solo quedan ${remainingQty} unidad(es) disponibles en stock para vender.`,
+        );
+      }
+
+      const saleAccount = accMap.get(dto.saleAccountId);
       if (!saleAccount) {
         throw new NotFoundException('La cuenta donde entra el pago no existe.');
       }
@@ -659,16 +843,16 @@ export class ResaleService {
       }
       if (saleAccount.currency !== item.currency) {
         throw new BadRequestException(
-          `El equipo se compró en ${item.currency}, pero "${saleAccount.name}" está en ${saleAccount.currency}.`,
+          `El producto se compró en ${item.currency}, pero "${saleAccount.name}" está en ${saleAccount.currency}.`,
         );
       }
 
       let deliveryAmount = new Prisma.Decimal(0);
+      let deliveryTxId: string | null = null;
+
       if (dto.deliveryCost) {
         deliveryAmount = new Prisma.Decimal(dto.deliveryCost.amount);
-        const deliveryAcc = await tx.account.findFirst({
-          where: { id: dto.deliveryCost.accountId, userId },
-        });
+        const deliveryAcc = accMap.get(dto.deliveryCost.accountId);
         if (!deliveryAcc) {
           throw new NotFoundException('La cuenta del gasto de entrega no existe.');
         }
@@ -697,92 +881,285 @@ export class ResaleService {
           );
         }
 
-        await tx.account.update({
-          where: { id: deliveryAcc.id },
-          data: { currentBalance: { decrement: deliveryAmount } },
-        });
+        if (deliveryAcc.id === saleAccount.id) {
+          // Single atomic net balance update when sale & delivery use the same account
+          await tx.account.update({
+            where: { id: saleAccount.id },
+            data: { currentBalance: { increment: salePrice.sub(deliveryAmount) } },
+          });
+        } else {
+          await Promise.all([
+            tx.account.update({
+              where: { id: deliveryAcc.id },
+              data: { currentBalance: { decrement: deliveryAmount } },
+            }),
+            tx.account.update({
+              where: { id: saleAccount.id },
+              data: { currentBalance: { increment: salePrice } },
+            }),
+          ]);
+        }
 
-        await tx.transaction.create({
+        const qtyTag = totalQty > 1 ? ` (${qtyToSell}x)` : '';
+        const [deliveryTx, saleTx] = await Promise.all([
+          tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.RESALE_EXTRA_COST,
+              scope: TransactionScope.RESALE,
+              amount: deliveryAmount,
+              currency: item.currency,
+              accountId: deliveryAcc.id,
+              resaleItemId: item.id,
+              description: `${dto.deliveryCost.description?.trim() || 'Pasajes entrega'} (${item.name})`,
+              date: saleDate,
+            },
+          }),
+          tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.RESALE_SALE,
+              scope: TransactionScope.RESALE,
+              amount: salePrice,
+              currency: item.currency,
+              accountId: saleAccount.id,
+              resaleItemId: item.id,
+              description: `Venta inventario: ${item.name}${qtyTag}`,
+              notes:
+                [
+                  dto.buyerName?.trim()
+                    ? `Comprador: ${dto.buyerName.trim()}`
+                    : null,
+                  dto.notes?.trim() || null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || null,
+              date: saleDate,
+            },
+          }),
+        ]);
+        deliveryTxId = deliveryTx.id;
+
+        // Pre-compute exact allocatedCost & netProfit to avoid extra update query
+        const prevDeliveryCosts = round2(
+          item.sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
+        );
+        const lotExtraCosts = round2(
+          Math.max(0, toNumber(item.extraCostsTotal) - prevDeliveryCosts),
+        );
+        const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
+        const prevAllocated = round2(
+          item.sales.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
+        );
+        const allocatedCost =
+          alreadySold + qtyToSell >= totalQty
+            ? round2(Math.max(0, lotBaseCost - prevAllocated))
+            : round2((lotBaseCost * qtyToSell) / totalQty);
+        const netProfit = round2(
+          toNumber(salePrice) - toNumber(deliveryAmount) - allocatedCost,
+        );
+
+        await Promise.all([
+          tx.resaleItem.update({
+            where: { id: item.id },
+            data: { extraCostsTotal: { increment: deliveryAmount } },
+          }),
+          tx.resaleSale.create({
+            data: {
+              userId,
+              resaleItemId: item.id,
+              quantity: qtyToSell,
+              salePrice,
+              deliveryCost: deliveryAmount,
+              allocatedCost: new Prisma.Decimal(allocatedCost),
+              netProfit: new Prisma.Decimal(netProfit),
+              currency: item.currency,
+              saleAccountId: saleAccount.id,
+              saleTransactionId: saleTx.id,
+              deliveryTransactionId: deliveryTxId,
+              buyerName: dto.buyerName?.trim() || null,
+              notes: dto.notes?.trim() || null,
+              saleDate,
+            },
+          }),
+        ]);
+      } else {
+        const qtyTag = totalQty > 1 ? ` (${qtyToSell}x)` : '';
+        const prevDeliveryCosts = round2(
+          item.sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
+        );
+        const lotExtraCosts = round2(
+          Math.max(0, toNumber(item.extraCostsTotal) - prevDeliveryCosts),
+        );
+        const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
+        const prevAllocated = round2(
+          item.sales.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
+        );
+        const allocatedCost =
+          alreadySold + qtyToSell >= totalQty
+            ? round2(Math.max(0, lotBaseCost - prevAllocated))
+            : round2((lotBaseCost * qtyToSell) / totalQty);
+        const netProfit = round2(toNumber(salePrice) - allocatedCost);
+
+        const [, saleTx] = await Promise.all([
+          tx.account.update({
+            where: { id: saleAccount.id },
+            data: { currentBalance: { increment: salePrice } },
+          }),
+          tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.RESALE_SALE,
+              scope: TransactionScope.RESALE,
+              amount: salePrice,
+              currency: item.currency,
+              accountId: saleAccount.id,
+              resaleItemId: item.id,
+              description: `Venta inventario: ${item.name}${qtyTag}`,
+              notes:
+                [
+                  dto.buyerName?.trim()
+                    ? `Comprador: ${dto.buyerName.trim()}`
+                    : null,
+                  dto.notes?.trim() || null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || null,
+              date: saleDate,
+            },
+          }),
+        ]);
+
+        await tx.resaleSale.create({
           data: {
             userId,
-            type: TransactionType.RESALE_EXTRA_COST,
-            scope: TransactionScope.RESALE,
-            amount: deliveryAmount,
-            currency: item.currency,
-            accountId: deliveryAcc.id,
             resaleItemId: item.id,
-            description: `${dto.deliveryCost.description?.trim() || 'Pasajes entrega'} (${item.name})`,
-            date: saleDate,
+            quantity: qtyToSell,
+            salePrice,
+            deliveryCost: new Prisma.Decimal(0),
+            allocatedCost: new Prisma.Decimal(allocatedCost),
+            netProfit: new Prisma.Decimal(netProfit),
+            currency: item.currency,
+            saleAccountId: saleAccount.id,
+            saleTransactionId: saleTx.id,
+            deliveryTransactionId: null,
+            buyerName: dto.buyerName?.trim() || null,
+            notes: dto.notes?.trim() || null,
+            saleDate,
           },
         });
       }
 
-      await tx.account.update({
-        where: { id: saleAccount.id },
-        data: { currentBalance: { increment: salePrice } },
-      });
-
-      const finalExtraCosts = item.extraCostsTotal.add(deliveryAmount);
-      const totalInvested = item.purchasePrice.add(finalExtraCosts);
-      const netProfit = salePrice.sub(totalInvested);
-
-      await tx.transaction.create({
-        data: {
-          userId,
-          type: TransactionType.RESALE_SALE,
-          scope: TransactionScope.RESALE,
-          amount: salePrice,
-          currency: item.currency,
-          accountId: saleAccount.id,
-          resaleItemId: item.id,
-          description: `Venta inventario: ${item.name}`,
-          notes:
-            [
-              dto.buyerName?.trim() ? `Comprador: ${dto.buyerName.trim()}` : null,
-              dto.notes?.trim() || null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || null,
-          date: saleDate,
-        },
-      });
-
-      const updated = await tx.resaleItem.update({
-        where: { id: item.id },
-        data: {
-          status: ResaleStatus.SOLD,
-          extraCostsTotal: finalExtraCosts,
-          salePrice,
-          saleDate,
-          netProfit,
-          buyerName: dto.buyerName?.trim() || null,
-          ...(dto.notes?.trim() ? { notes: dto.notes.trim() } : {}),
-        },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
-      });
-
-      return this.formatItem(updated);
-    });
+      const recalculated = await this.recalculateLotFinancials(tx, item.id);
+      return this.formatItem(recalculated);
+    }, TX_OPTIONS);
   }
 
-  async revertSale(userId: string, itemId: string) {
+  async revertSaleById(userId: string, itemId: string, saleId: string) {
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.resaleItem.findFirst({
         where: { id: itemId, userId },
       });
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
+        throw new NotFoundException('Producto no encontrado.');
+      }
+
+      const sale = await tx.resaleSale.findFirst({
+        where: { id: saleId, resaleItemId: itemId, userId },
+      });
+      if (!sale) {
+        throw new NotFoundException('Registro de venta no encontrado.');
+      }
+
+      // Calculate exact net account deltas before mutating
+      const deltaByAccount = new Map<string, Prisma.Decimal>();
+
+      if (sale.saleTransactionId) {
+        const saleTx = await tx.transaction.findFirst({
+          where: { id: sale.saleTransactionId, userId },
+        });
+        if (saleTx) {
+          const prev = deltaByAccount.get(saleTx.accountId) ?? new Prisma.Decimal(0);
+          deltaByAccount.set(saleTx.accountId, prev.sub(saleTx.amount));
+        }
+      }
+
+      let deliveryTxToDelete: { id: string; amount: Prisma.Decimal } | null = null;
+      if (sale.deliveryTransactionId) {
+        const delivTx = await tx.transaction.findFirst({
+          where: { id: sale.deliveryTransactionId, userId },
+        });
+        if (delivTx) {
+          deliveryTxToDelete = { id: delivTx.id, amount: delivTx.amount };
+          const prev = deltaByAccount.get(delivTx.accountId) ?? new Prisma.Decimal(0);
+          deltaByAccount.set(delivTx.accountId, prev.add(delivTx.amount));
+        }
+      }
+
+      // Check sufficient balances
+      for (const [accId, delta] of deltaByAccount.entries()) {
+        const acc = await tx.account.findFirst({ where: { id: accId, userId } });
+        if (!acc) continue;
+        const nextBalance = acc.currentBalance.add(delta);
+        if (acc.type !== AccountType.CREDIT_CARD && nextBalance.lt(0)) {
+          throw new BadRequestException(
+            `No se puede revertir esta venta porque "${acc.name}" no tiene suficiente saldo (${toNumber(acc.currentBalance)} ${acc.currency}).`,
+          );
+        }
+        await tx.account.update({
+          where: { id: acc.id },
+          data: { currentBalance: nextBalance },
+        });
+      }
+
+      // Delete the ResaleSale first, then linked transactions
+      await tx.resaleSale.delete({ where: { id: sale.id } });
+
+      if (sale.saleTransactionId) {
+        await tx.transaction
+          .delete({ where: { id: sale.saleTransactionId } })
+          .catch(() => {});
+      }
+
+      if (deliveryTxToDelete) {
+        await tx.transaction
+          .delete({ where: { id: deliveryTxToDelete.id } })
+          .catch(() => {});
+        const nextExtra = Prisma.Decimal.max(
+          new Prisma.Decimal(0),
+          item.extraCostsTotal.sub(deliveryTxToDelete.amount),
+        );
+        await tx.resaleItem.update({
+          where: { id: item.id },
+          data: { extraCostsTotal: nextExtra },
+        });
+      }
+
+      const recalculated = await this.recalculateLotFinancials(tx, item.id);
+      return this.formatItem(recalculated);
+    }, TX_OPTIONS);
+  }
+
+  async revertSale(userId: string, itemId: string) {
+    const latestSale = await this.prisma.resaleSale.findFirst({
+      where: { resaleItemId: itemId, userId },
+      orderBy: [{ saleDate: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    if (latestSale) {
+      return this.revertSaleById(userId, itemId, latestSale.id);
+    }
+
+    // Legacy fallback if an old SOLD item has no resale_sales row
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.resaleItem.findFirst({
+        where: { id: itemId, userId },
+      });
+      if (!item) {
+        throw new NotFoundException('Producto no encontrado.');
       }
       if (item.status !== ResaleStatus.SOLD) {
-        throw new BadRequestException('Este equipo no está marcado como vendido.');
+        throw new BadRequestException('Este producto no tiene ventas registradas.');
       }
 
       const saleTx = await tx.transaction.findFirst({
@@ -791,6 +1168,7 @@ export class ResaleService {
           resaleItemId: itemId,
           type: TransactionType.RESALE_SALE,
         },
+        orderBy: { date: 'desc' },
       });
 
       if (saleTx) {
@@ -818,24 +1196,17 @@ export class ResaleService {
         where: { id: item.id },
         data: {
           status: ResaleStatus.IN_STOCK,
+          soldQuantity: 0,
           salePrice: null,
           saleDate: null,
           netProfit: null,
           buyerName: null,
         },
-        include: {
-          transactions: {
-            include: {
-              account: {
-                select: { id: true, name: true, currency: true, color: true },
-              },
-            },
-          },
-        },
+        include: RESALE_ITEM_INCLUDE,
       });
 
       return this.formatItem(updated);
-    });
+    }, TX_OPTIONS);
   }
 
   async remove(userId: string, itemId: string) {
@@ -845,18 +1216,15 @@ export class ResaleService {
         include: { transactions: true },
       });
       if (!item) {
-        throw new NotFoundException('Equipo no encontrado.');
+        throw new NotFoundException('Producto no encontrado.');
       }
 
-      // Compute exact reversal delta per account
       const deltaByAccount = new Map<string, Prisma.Decimal>();
       for (const linkedTx of item.transactions) {
         const prev = deltaByAccount.get(linkedTx.accountId) ?? new Prisma.Decimal(0);
         if (linkedTx.type === TransactionType.RESALE_SALE) {
-          // Reverting a sale removes money from the account
           deltaByAccount.set(linkedTx.accountId, prev.sub(linkedTx.amount));
         } else {
-          // Reverting a purchase or extra cost refunds money to the account
           deltaByAccount.set(linkedTx.accountId, prev.add(linkedTx.amount));
         }
       }
@@ -867,7 +1235,7 @@ export class ResaleService {
         const nextBalance = acc.currentBalance.add(delta);
         if (acc.type !== AccountType.CREDIT_CARD && nextBalance.lt(0)) {
           throw new BadRequestException(
-            `No se puede eliminar este equipo vendido porque "${acc.name}" quedaría con saldo negativo. Revierte o ajusta primero.`,
+            `No se puede eliminar este producto vendido porque "${acc.name}" quedaría con saldo negativo. Revierte las ventas primero.`,
           );
         }
         await tx.account.update({
@@ -876,12 +1244,16 @@ export class ResaleService {
         });
       }
 
+      await tx.resaleSale.deleteMany({
+        where: { userId, resaleItemId: item.id },
+      });
+
       await tx.transaction.deleteMany({
         where: { userId, resaleItemId: item.id },
       });
 
       await tx.resaleItem.delete({ where: { id: item.id } });
       return { deleted: true, id: item.id, imageUrl: item.imageUrl };
-    });
+    }, TX_OPTIONS);
   }
 }

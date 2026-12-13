@@ -351,13 +351,17 @@ export class AiService {
     }));
 
     const inventoryInStock = (resaleOverview?.items ?? [])
-      .filter((it) => it.status !== 'SOLD')
+      .filter((it) => it.remainingQuantity > 0)
       .slice(0, 20)
       .map((it) => ({
         name: it.name,
+        quantity: it.quantity,
+        soldQuantity: it.soldQuantity,
+        remainingQuantity: it.remainingQuantity,
+        unitCost: it.unitCost,
         purchasePrice: it.purchasePrice,
-        extraCosts: it.extraCostsTotal,
-        totalInvested: it.totalInvested,
+        extraCosts: it.lotExtraCostsTotal,
+        remainingCapitalInStock: it.remainingCapitalInStock,
         currency: it.currency,
       }));
 

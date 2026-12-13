@@ -245,12 +245,36 @@ export interface ResaleTransactionItem {
   description: string;
   notes: string | null;
   date: string;
+  isSaleDeliveryCost?: boolean;
   account: {
     id: string;
     name: string;
     currency: Currency;
     color: string;
   };
+}
+
+export interface ResaleSaleItem {
+  id: string;
+  quantity: number;
+  salePrice: number;
+  unitSalePrice: number;
+  deliveryCost: number;
+  allocatedCost: number;
+  netProfit: number;
+  roiPercent: number;
+  currency: Currency;
+  saleDate: string;
+  buyerName: string | null;
+  notes: string | null;
+  saleAccount: {
+    id: string;
+    name: string;
+    currency: Currency;
+    color: string;
+  };
+  saleTransactionId: string | null;
+  deliveryTransactionId: string | null;
 }
 
 export interface ResaleItem {
@@ -261,10 +285,18 @@ export interface ResaleItem {
   source: string | null;
   status: ResaleStatus;
   currency: Currency;
+  quantity: number;
+  soldQuantity: number;
+  remainingQuantity: number;
+  unitPurchasePrice: number;
+  unitCost: number;
   purchasePrice: number;
   purchaseDate: string;
   extraCostsTotal: number;
+  lotExtraCostsTotal: number;
+  lotBaseCost: number;
   totalInvested: number;
+  remainingCapitalInStock: number;
   salePrice: number | null;
   saleDate: string | null;
   netProfit: number | null;
@@ -274,13 +306,16 @@ export interface ResaleItem {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  sales: ResaleSaleItem[];
   transactions: ResaleTransactionItem[];
 }
 
 export interface ResaleSummary {
   currency: Currency;
   activeItemsCount: number;
+  totalUnitsInStock: number;
   soldItemsCount: number;
+  totalUnitsSold: number;
   capitalInStock: number;
   profitToday: number;
   profitThisWeek: number;

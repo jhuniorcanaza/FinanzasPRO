@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  Layers,
   Loader2,
   Package,
   Pencil,
@@ -185,15 +186,35 @@ export default function ResalePage() {
               if (!resaleRes) return;
               downloadCsv(
                 `finly-inventario-${currency}.csv`,
-                ["Producto", "Estado", "Origen", "Fecha Compra", "Compra", "Costos Extra", "Inversión Total", "Precio Venta", "Ganancia Neta", "ROI %", "Moneda"],
+                [
+                  "Producto",
+                  "Estado",
+                  "Cantidad",
+                  "Vendidos",
+                  "En Stock",
+                  "Origen",
+                  "Fecha Compra",
+                  "Compra Total",
+                  "Costo Unitario",
+                  "Costos Extra",
+                  "Capital en Stock",
+                  "Vendido Total",
+                  "Ganancia Neta",
+                  "ROI %",
+                  "Moneda",
+                ],
                 resaleRes.items.map((it) => [
                   it.name,
                   it.status,
+                  it.quantity,
+                  it.soldQuantity,
+                  it.remainingQuantity,
                   it.source ?? "",
                   formatDateTime(it.purchaseDate),
                   it.purchasePrice,
+                  it.unitCost,
                   it.extraCostsTotal,
-                  it.totalInvested,
+                  it.remainingCapitalInStock,
                   it.salePrice ?? "",
                   it.netProfit ?? "",
                   it.roiPercent ?? "",
@@ -323,7 +344,7 @@ export default function ResalePage() {
           </p>
           <p className="mt-1 text-xs text-slate-400">
             ROI promedio: {summary?.averageRoiPercent ?? 0}% ·{" "}
-            {summary?.soldItemsCount ?? 0} vendidos
+            {summary?.totalUnitsSold ?? summary?.soldItemsCount ?? 0} unid. vendidas
           </p>
         </div>
 
@@ -337,9 +358,10 @@ export default function ResalePage() {
           </p>
           <p className="mt-1 text-xs text-slate-400">
             {summary?.activeItemsCount ?? 0}{" "}
-            {summary?.activeItemsCount === 1
-              ? "producto por vender"
-              : "productos por vender"}
+            {summary?.activeItemsCount === 1 ? "producto" : "productos"}
+            {(summary?.totalUnitsInStock ?? 0) > (summary?.activeItemsCount ?? 0)
+              ? ` · ${summary?.totalUnitsInStock} unid. en stock`
+              : " por vender"}
           </p>
         </div>
       </section>
@@ -411,7 +433,9 @@ export default function ResalePage() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {resaleRes.items.map((item) => {
             const badge = STATUS_BADGE[item.status];
-            const isSold = item.status === "SOLD";
+            const isSold = item.status === "SOLD" || item.remainingQuantity === 0;
+            const isMultiUnit = item.quantity > 1;
+            const hasPartialSales = item.soldQuantity > 0;
             const confirming = confirmDeleteId === item.id;
             const isBusy = busyId === item.id;
 
@@ -435,11 +459,21 @@ export default function ResalePage() {
                     </div>
                   )}
 
-                  <span
-                    className={`absolute top-3 left-3 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-xs ${badge.className}`}
-                  >
-                    {badge.label}
-                  </span>
+                  <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-xs ${badge.className}`}
+                    >
+                      {badge.label}
+                    </span>
+                    {isMultiUnit && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-black/75 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300 backdrop-blur-xs">
+                        <Layers className="h-3 w-3" />
+                        {isSold
+                          ? `${item.quantity}/${item.quantity} vendidas`
+                          : `Stock: ${item.remainingQuantity}/${item.quantity}`}
+                      </span>
+                    )}
+                  </div>
 
                   <span className="absolute top-3 right-3 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
                     {item.daysInStock} {item.daysInStock === 1 ? "día" : "días"}
@@ -454,17 +488,29 @@ export default function ResalePage() {
                     </h3>
                     <p className="truncate text-xs text-slate-400">
                       {item.source || "Compra directa"}
-                      {item.buyerName ? ` · Compró: ${item.buyerName}` : ""}
+                      {item.buyerName ? ` · ${item.buyerName}` : ""}
                     </p>
                   </div>
 
                   <div className="space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Precio compra:</span>
+                      <span className="text-slate-400">
+                        {isMultiUnit
+                          ? `Compra (${item.quantity} unid.):`
+                          : "Precio compra:"}
+                      </span>
                       <span className="font-medium text-slate-200">
                         {formatMoney(item.purchasePrice, item.currency)}
                       </span>
                     </div>
+                    {isMultiUnit && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Costo por unidad:</span>
+                        <span className="font-semibold text-sky-300">
+                          {formatMoney(item.unitCost, item.currency)} c/u
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-slate-400">
                         Costos extra (pasajes/otros):
@@ -474,25 +520,40 @@ export default function ResalePage() {
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-slate-800 pt-1.5 font-semibold">
-                      <span className="text-slate-300">Inversión total:</span>
+                      <span className="text-slate-300">
+                        {!isSold && hasPartialSales
+                          ? `Capital aún en stock (${item.remainingQuantity}):`
+                          : "Inversión total:"}
+                      </span>
                       <span className="text-white">
-                        {formatMoney(item.totalInvested, item.currency)}
+                        {formatMoney(
+                          !isSold && hasPartialSales
+                            ? item.remainingCapitalInStock
+                            : item.totalInvested,
+                          item.currency,
+                        )}
                       </span>
                     </div>
 
-                    {isSold &&
+                    {hasPartialSales &&
                       item.salePrice !== null &&
                       item.netProfit !== null && (
                         <>
                           <div className="flex justify-between pt-1">
-                            <span className="text-slate-400">Vendido en:</span>
+                            <span className="text-slate-400">
+                              {isMultiUnit && !isSold
+                                ? `Vendido (${item.soldQuantity}/${item.quantity}):`
+                                : "Vendido en:"}
+                            </span>
                             <span className="font-semibold text-sky-300">
                               {formatMoney(item.salePrice, item.currency)}
                             </span>
                           </div>
                           <div className="flex justify-between rounded-lg bg-emerald-500/10 px-2 py-1.5 font-bold">
                             <span className="text-emerald-200">
-                              Ganancia neta:
+                              {isMultiUnit && !isSold
+                                ? "Ganancia acumulada:"
+                                : "Ganancia neta:"}
                             </span>
                             <span
                               className={
@@ -545,7 +606,9 @@ export default function ResalePage() {
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
                         >
                           <BadgeDollarSign className="h-3.5 w-3.5" />
-                          Vender
+                          {isMultiUnit && hasPartialSales
+                            ? `Vender (${item.remainingQuantity})`
+                            : "Vender"}
                         </button>
                       )}
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Package, RotateCcw, Trash2, X } from "lucide-react";
+import { Layers, Package, RotateCcw, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type { ResaleItem } from "@/types/finance";
@@ -22,6 +22,9 @@ export function ResaleDetailModal({
 
   if (!item) return null;
 
+  const isMultiUnit = item.quantity > 1;
+  const sales = item.sales ?? [];
+
   async function handleRemoveExtraCost(txId: string) {
     if (!item) return;
     setBusyId(txId);
@@ -41,7 +44,28 @@ export function ResaleDetailModal({
     }
   }
 
-  async function handleRevertSale() {
+  async function handleRevertSingleSale(saleId: string, qty: number) {
+    if (!item) return;
+    setBusyId(`sale-${saleId}`);
+    setError(null);
+    try {
+      await apiFetch(`/resale/${item.id}/sales/${saleId}`, {
+        method: "DELETE",
+      });
+      onUpdated(
+        `Venta de ${qty}x "${item.name}" revertida; regresó al stock y se ajustó la cuenta.`,
+      );
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo revertir la venta.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRevertLegacySale() {
     if (!item) return;
     setBusyId("revert");
     setError(null);
@@ -60,7 +84,7 @@ export function ResaleDetailModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-white">Ficha del producto</h2>
           <button
@@ -89,7 +113,15 @@ export function ResaleDetailModal({
             )}
 
             <div className="flex-1 space-y-1.5">
-              <h3 className="text-lg font-bold text-white">{item.name}</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg font-bold text-white">{item.name}</h3>
+                {isMultiUnit && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-300">
+                    <Layers className="h-3 w-3" />
+                    Stock: {item.remainingQuantity} / {item.quantity}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-400">
                 Origen: {item.source || "Compra directa"} · Comprado:{" "}
                 {formatDateTime(item.purchaseDate)}
@@ -100,7 +132,14 @@ export function ResaleDetailModal({
                   {item.daysInStock}{" "}
                   {item.daysInStock === 1 ? "día" : "días"}
                 </span>
-                {item.buyerName ? ` · Comprador: ${item.buyerName}` : ""}
+                {isMultiUnit && (
+                  <>
+                    {" · "}Costo unitario:{" "}
+                    <span className="font-semibold text-amber-300">
+                      {formatMoney(item.unitCost, item.currency)} c/u
+                    </span>
+                  </>
+                )}
               </p>
               {item.notes && (
                 <p className="rounded-lg bg-slate-950/70 px-3 py-1.5 text-xs text-slate-300">
@@ -113,28 +152,47 @@ export function ResaleDetailModal({
           {/* Financial breakdown */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-[11px] text-slate-400">Compra</p>
+              <p className="text-[11px] text-slate-400">
+                Compra{isMultiUnit ? ` (${item.quantity}x)` : ""}
+              </p>
               <p className="mt-1 text-sm font-bold text-white">
                 {formatMoney(item.purchasePrice, item.currency)}
               </p>
+              {isMultiUnit && (
+                <p className="text-[10px] text-slate-400">
+                  {formatMoney(item.unitPurchasePrice, item.currency)} c/u
+                </p>
+              )}
             </div>
+
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
               <p className="text-[11px] text-slate-400">Costos extra</p>
               <p className="mt-1 text-sm font-bold text-amber-300">
                 {formatMoney(item.extraCostsTotal, item.currency)}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-              <p className="text-[11px] text-slate-400">Inversión total</p>
-              <p className="mt-1 text-sm font-bold text-white">
-                {formatMoney(item.totalInvested, item.currency)}
-              </p>
-            </div>
+
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
               <p className="text-[11px] text-slate-400">
-                {item.status === "SOLD" ? "Ganancia neta" : "Estado"}
+                {item.remainingQuantity > 0
+                  ? "Capital en stock"
+                  : "Inversión total"}
               </p>
-              {item.status === "SOLD" && item.netProfit !== null ? (
+              <p className="mt-1 text-sm font-bold text-white">
+                {formatMoney(
+                  item.remainingQuantity > 0
+                    ? item.remainingCapitalInStock
+                    : item.totalInvested,
+                  item.currency,
+                )}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-[11px] text-slate-400">
+                {item.soldQuantity > 0 ? "Ganancia realizada" : "Estado"}
+              </p>
+              {item.soldQuantity > 0 && item.netProfit !== null ? (
                 <p
                   className={`mt-1 text-sm font-bold ${
                     item.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"
@@ -156,6 +214,85 @@ export function ResaleDetailModal({
             <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               {error}
             </p>
+          )}
+
+          {/* Sales history (each partial sale with its own profit & revert button!) */}
+          {sales.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-semibold text-emerald-300">
+                Ventas registradas ({sales.length} · {item.soldQuantity}/
+                {item.quantity} unid. vendidas)
+              </p>
+              <div className="divide-y divide-slate-800/80 rounded-xl border border-emerald-500/25 bg-slate-950/60">
+                {sales.map((sale, idx) => (
+                  <div
+                    key={sale.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                          {sale.quantity}x
+                        </span>
+                        <span className="text-xs font-semibold text-white">
+                          Vendido en {formatMoney(sale.salePrice, sale.currency)}
+                        </span>
+                        {sale.quantity > 1 && (
+                          <span className="text-[11px] text-slate-400">
+                            ({formatMoney(sale.unitSalePrice, sale.currency)} c/u)
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        <span style={{ color: sale.saleAccount.color }}>
+                          {sale.saleAccount.name}
+                        </span>
+                        {sale.buyerName ? ` · Compró: ${sale.buyerName}` : ""} ·{" "}
+                        {formatDateTime(sale.saleDate)}
+                        {sale.deliveryCost > 0
+                          ? ` · Envío: -${formatMoney(sale.deliveryCost, sale.currency)}`
+                          : ""}
+                      </p>
+                      {sale.notes && (
+                        <p className="text-[11px] text-slate-500">
+                          {sale.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <div className="text-right">
+                        <p
+                          className={`text-xs font-bold ${
+                            sale.netProfit >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                          }`}
+                        >
+                          {sale.netProfit >= 0 ? "+" : ""}
+                          {formatMoney(sale.netProfit, sale.currency)}
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          ROI {sale.roiPercent}% · Venta #{sales.length - idx}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busyId === `sale-${sale.id}`}
+                        onClick={() =>
+                          handleRevertSingleSale(sale.id, sale.quantity)
+                        }
+                        className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                        title="Revertir esta venta y devolver unidades al stock"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Linked bank movements */}
@@ -210,12 +347,12 @@ export function ResaleDetailModal({
             </div>
           </div>
 
-          {item.status === "SOLD" && (
+          {item.status === "SOLD" && sales.length === 0 && (
             <div className="flex justify-end">
               <button
                 type="button"
                 disabled={busyId === "revert"}
-                onClick={handleRevertSale}
+                onClick={handleRevertLegacySale}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />

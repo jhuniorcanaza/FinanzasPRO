@@ -40,6 +40,7 @@ export function BuyItemModal({
   const [status, setStatus] = useState<"IN_STOCK" | "IN_REPAIR" | "RESERVED">(
     "IN_STOCK",
   );
+  const [quantity, setQuantity] = useState("1");
   const [purchasePrice, setPurchasePrice] = useState("");
   const [purchaseAccountId, setPurchaseAccountId] = useState("");
   const [description, setDescription] = useState("");
@@ -59,6 +60,7 @@ export function BuyItemModal({
       setStatus(
         itemToEdit.status === "SOLD" ? "IN_STOCK" : itemToEdit.status,
       );
+      setQuantity(String(itemToEdit.quantity || 1));
       setPurchasePrice(String(itemToEdit.purchasePrice));
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
       setDescription(itemToEdit.description ?? "");
@@ -69,6 +71,7 @@ export function BuyItemModal({
       setName("");
       setSource("");
       setStatus("IN_STOCK");
+      setQuantity("1");
       setPurchasePrice("");
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
       setDescription("");
@@ -89,6 +92,7 @@ export function BuyItemModal({
     [activeAccounts, purchaseAccount],
   );
 
+  const numericQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
   const numericPrice = Number(purchasePrice);
   const extraSum = extraCosts.reduce((sum, item) => {
     const n = Number(item.amount);
@@ -97,6 +101,14 @@ export function BuyItemModal({
   const totalInvestedPreview =
     (Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0) +
     extraSum;
+  const unitPricePreview =
+    Number.isFinite(numericPrice) && numericPrice > 0
+      ? Number((numericPrice / numericQuantity).toFixed(2))
+      : 0;
+  const unitTotalPreview =
+    totalInvestedPreview > 0
+      ? Number((totalInvestedPreview / numericQuantity).toFixed(2))
+      : 0;
 
   if (!open) return null;
 
@@ -179,6 +191,10 @@ export function BuyItemModal({
           setError("Ingresa un precio de compra mayor a 0.");
           return;
         }
+        if (!Number.isInteger(numericQuantity) || numericQuantity < 1) {
+          setError("La cantidad debe ser un número entero mayor o igual a 1.");
+          return;
+        }
 
         const cleanedExtras = extraCosts
           .filter((row) => Number(row.amount) > 0)
@@ -194,6 +210,7 @@ export function BuyItemModal({
             name: name.trim(),
             source: source.trim() || "Compra directa",
             status,
+            quantity: numericQuantity,
             purchasePrice: Number(numericPrice.toFixed(2)),
             purchaseAccountId,
             ...(description.trim() ? { description: description.trim() } : {}),
@@ -205,7 +222,9 @@ export function BuyItemModal({
           }),
         });
         onSaved(
-          `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
+          numericQuantity > 1
+            ? `Lote de ${numericQuantity}x "${name.trim()}" registrado (${formatMoney(unitTotalPreview, purchaseAccount?.currency || "BOB")} c/u).`
+            : `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
         );
       }
       onClose();
@@ -329,11 +348,29 @@ export function BuyItemModal({
 
           {!isEditing && (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
+              <div className="grid gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Precio de compra (
-                    {purchaseAccount?.currency === "USD" ? "USD" : "Bs"})
+                    Cantidad
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="10000"
+                    required
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    placeholder="1"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {numericQuantity > 1
+                      ? `Total pagado (${purchaseAccount?.currency === "USD" ? "USD" : "Bs"})`
+                      : `Precio de compra (${purchaseAccount?.currency === "USD" ? "USD" : "Bs"})`}
                   </label>
                   <input
                     type="number"
@@ -342,12 +379,12 @@ export function BuyItemModal({
                     required
                     value={purchasePrice}
                     onChange={(e) => setPurchasePrice(e.target.value)}
-                    placeholder="Ej. 200.00"
+                    placeholder={numericQuantity > 1 ? "Ej. 1350.00" : "Ej. 200.00"}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
                   />
                 </div>
 
-                <div>
+                <div className="sm:col-span-5">
                   <label className="mb-1 block text-xs font-medium text-slate-300">
                     Pagado desde (Cuenta / Banco)
                   </label>
@@ -368,6 +405,17 @@ export function BuyItemModal({
                   </select>
                 </div>
               </div>
+
+              {numericQuantity > 1 && unitPricePreview > 0 && purchaseAccount && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs">
+                  <span className="text-sky-200">
+                    Lote de <strong>{numericQuantity} unidades</strong> · podrás venderlas de a 1 o por partes a distintos precios.
+                  </span>
+                  <span className="font-bold text-sky-300">
+                    {formatMoney(unitPricePreview, purchaseAccount.currency)} c/u
+                  </span>
+                </div>
+              )}
 
               {/* Initial extra costs (e.g. pasajes in Efectivo) */}
               <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
@@ -440,13 +488,25 @@ export function BuyItemModal({
                 ))}
 
                 {totalInvestedPreview > 0 && purchaseAccount && (
-                  <div className="flex items-center justify-between border-t border-slate-800 pt-2 text-xs">
-                    <span className="text-slate-400">
-                      Costo real total en inventario:
-                    </span>
-                    <span className="font-bold text-amber-300">
-                      {formatMoney(totalInvestedPreview, purchaseAccount.currency)}
-                    </span>
+                  <div className="space-y-1 border-t border-slate-800 pt-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">
+                        Costo real total en inventario:
+                      </span>
+                      <span className="font-bold text-amber-300">
+                        {formatMoney(totalInvestedPreview, purchaseAccount.currency)}
+                      </span>
+                    </div>
+                    {numericQuantity > 1 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">
+                          Costo unitario real ({numericQuantity} unid.):
+                        </span>
+                        <span className="font-bold text-emerald-300">
+                          {formatMoney(unitTotalPreview, purchaseAccount.currency)} c/u
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

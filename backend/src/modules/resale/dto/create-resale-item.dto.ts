@@ -5,12 +5,14 @@ import {
   IsArray,
   IsDateString,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUrl,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -74,7 +76,19 @@ export class CreateResaleItemDto {
   })
   status?: 'IN_STOCK' | 'IN_REPAIR' | 'RESERVED';
 
-  @ApiProperty({ example: 200 })
+  @ApiPropertyOptional({
+    example: 4,
+    default: 1,
+    description: 'Cantidad de unidades compradas en este lote (1 si es unidad individual)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'La cantidad debe ser un número entero.' })
+  @Min(1, { message: 'La cantidad mínima es 1 unidad.' })
+  @Max(10000, { message: 'La cantidad máxima permitida es 10,000 unidades.' })
+  quantity?: number;
+
+  @ApiProperty({ example: 1350, description: 'Precio TOTAL pagado por la compra (todas las unidades)' })
   @Type(() => Number)
   @IsNumber(
     { maxDecimalPlaces: 2 },

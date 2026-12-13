@@ -498,7 +498,7 @@ export function FinlyAiDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-xs">
       <div
-        className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-[#0d1320] shadow-2xl"
+        className="flex h-[100dvh] w-full flex-col border-l border-slate-800 bg-[#0d1320] shadow-2xl sm:max-w-md"
         role="dialog"
         aria-label="Asistente Finly IA"
       >
@@ -1049,7 +1049,7 @@ function ActionConfirmCard({
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[10px] text-slate-400">
                   Fecha y hora

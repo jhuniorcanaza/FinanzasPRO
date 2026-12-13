@@ -61,24 +61,26 @@ export default function HomePage() {
     <div className="min-h-screen bg-[#0b0f17] text-white">
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b0f17]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5 sm:px-6">
-          <Link href="/" className="transition hover:opacity-90">
-            <FinlyLogo size="md" />
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-3.5">
+          <Link href="/" className="shrink-0 transition hover:opacity-90">
+            <FinlyLogo size="sm" />
           </Link>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <ThemeToggleButton />
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <ThemeToggleButton compact />
             <Link
               href="/login"
-              className="rounded-xl px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white sm:px-3.5 sm:text-sm"
+              className="rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white sm:px-3.5 sm:text-sm"
             >
-              Iniciar sesión
+              <span className="sm:hidden">Entrar</span>
+              <span className="hidden sm:inline">Iniciar sesión</span>
             </Link>
             <Link
               href="/register"
-              className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 sm:px-4 sm:text-sm"
+              className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 sm:px-4 sm:text-sm"
             >
-              Empezar gratis
+              <span className="sm:hidden">Crear cuenta</span>
+              <span className="hidden sm:inline">Empezar gratis</span>
             </Link>
           </div>
         </div>

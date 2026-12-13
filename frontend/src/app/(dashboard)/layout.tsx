@@ -502,7 +502,7 @@ export default function DashboardLayout({
               className="fixed inset-0 bg-black/70 backdrop-blur-xs"
               onClick={() => setDrawerOpen(false)}
             />
-            <aside className="relative z-10 h-full w-72 overflow-y-auto border-r border-slate-800 bg-[#0f1522] p-4 shadow-2xl">
+            <aside className="relative z-10 h-full w-72 max-w-[85vw] overflow-y-auto border-r border-slate-800 bg-[#0f1522] p-4 shadow-2xl">
               {sidebarContent}
             </aside>
           </div>
@@ -510,20 +510,20 @@ export default function DashboardLayout({
 
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Bar (Mobile menu + Privacy Eye + Notification Bell) */}
-          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800/80 bg-[#0b0f17]/90 px-4 py-3 backdrop-blur-md md:px-8">
-            <div className="flex items-center gap-3">
+          {/* Top Bar (Mobile menu + Finly IA + Theme + Privacy Eye + Notification Bell + Avatar) */}
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0b0f17]/90 px-3 py-2.5 backdrop-blur-md sm:px-4 sm:py-3 md:px-8">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-200 hover:text-white md:hidden"
+                className="shrink-0 rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-200 hover:text-white md:hidden"
                 aria-label="Abrir menú"
               >
                 <Menu className="h-5 w-5" />
               </button>
               <Link
                 href="/dashboard"
-                className="md:hidden"
+                className="shrink-0 md:hidden"
               >
                 <FinlyLogo size="sm" />
               </Link>
@@ -535,16 +535,17 @@ export default function DashboardLayout({
               </p>
             </div>
 
-            <div className="relative flex items-center gap-2">
+            <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
               {pathname !== "/onboarding" && (
                 <button
                   type="button"
                   onClick={openAiAssistant}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-500 hover:from-emerald-500/25 hover:to-cyan-500/25"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-500 hover:from-emerald-500/25 hover:to-cyan-500/25 sm:gap-1.5 sm:px-3"
                   title="Abrir Finly IA (Voz y Texto)"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Finly IA</span>
+                  <span className="sm:hidden">IA</span>
+                  <span className="hidden sm:inline">Finly IA</span>
                 </button>
               )}
 
@@ -553,7 +554,7 @@ export default function DashboardLayout({
               <button
                 type="button"
                 onClick={togglePrivacyMode}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
                   privacyMode
                     ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
                     : "border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
@@ -565,7 +566,7 @@ export default function DashboardLayout({
                 ) : (
                   <Eye className="h-4 w-4" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="hidden lg:inline">
                   {privacyMode ? "Saldos ocultos" : "Privacidad"}
                 </span>
               </button>
@@ -573,7 +574,7 @@ export default function DashboardLayout({
               <button
                 type="button"
                 onClick={() => setBellOpen((prev) => !prev)}
-                className="relative rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:border-slate-600 hover:text-white"
+                className="relative rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:border-slate-600 hover:text-white"
                 aria-label="Notificaciones y recordatorios"
               >
                 <Bell className="h-4 w-4" />
@@ -588,7 +589,7 @@ export default function DashboardLayout({
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(true)}
-                  className="rounded-full transition hover:opacity-90"
+                  className="shrink-0 rounded-full transition hover:opacity-90"
                   title={`Mi Perfil (${displayName})`}
                   aria-label="Abrir Mi Perfil"
                 >
@@ -600,9 +601,9 @@ export default function DashboardLayout({
                 </button>
               )}
 
-              {/* Notification Bell Popover */}
+              {/* Notification Bell Popover (mobile full-width safe margins + desktop dropdown) */}
               {bellOpen && (
-                <div className="absolute top-12 right-0 z-40 w-80 rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl">
+                <div className="fixed top-16 right-3 left-3 z-40 rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl sm:absolute sm:top-12 sm:right-0 sm:left-auto sm:w-80">
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-xs font-bold text-white">
                       Avisos pendientes ({dueReminders.length})
@@ -657,12 +658,14 @@ export default function DashboardLayout({
             </div>
           )}
 
-          <main className="flex-1 p-5 pb-24 md:p-8">{children}</main>
+          <main className="flex-1 p-4 pb-32 sm:p-5 sm:pb-28 md:p-8 md:pb-12">
+            {children}
+          </main>
         </div>
 
         {/* Global Floating Buttons: Finly IA + Quick Add (+) */}
         {showFloatingAdd && (
-          <div className="fixed right-5 bottom-5 z-40 flex flex-col items-center gap-3">
+          <div className="fixed right-4 bottom-4 z-40 flex flex-col items-center gap-2.5 sm:right-5 sm:bottom-5 sm:gap-3">
             <button
               type="button"
               onClick={openAiAssistant}

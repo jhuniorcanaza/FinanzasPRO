@@ -177,8 +177,8 @@ export function ProfileSettingsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl sm:p-6">
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-white">Mi Perfil y Ajustes</h2>
@@ -272,7 +272,7 @@ export function ProfileSettingsModal({
               <p className="mb-2 text-[11px] font-medium text-slate-400">
                 O elige un avatar rápido:
               </p>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {AVATAR_PRESETS.map((preset) => {
                   const selected = avatarUrl === preset.id;
                   return (

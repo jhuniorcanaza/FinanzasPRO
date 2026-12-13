@@ -576,28 +576,28 @@ export default function GoalsPage() {
 
                       {/* Required savings per Day / Week / Month */}
                       {!isCompleted && (
-                        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5 text-center text-xs">
-                          <div>
-                            <p className="text-[10px] text-slate-400">
+                        <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-center text-xs sm:grid-cols-3 sm:p-2.5">
+                          <div className="flex items-center justify-between sm:block">
+                            <p className="text-[11px] text-slate-400 sm:text-[10px]">
                               Ahorrar / día
                             </p>
-                            <p className="mt-0.5 font-bold text-white">
+                            <p className="font-bold text-white tabular-nums sm:mt-0.5">
                               {formatMoney(goal.requiredPerDay, goal.currency)}
                             </p>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-slate-400">
+                          <div className="flex items-center justify-between sm:block">
+                            <p className="text-[11px] text-slate-400 sm:text-[10px]">
                               Ahorrar / sem
                             </p>
-                            <p className="mt-0.5 font-bold text-white">
+                            <p className="font-bold text-white tabular-nums sm:mt-0.5">
                               {formatMoney(goal.requiredPerWeek, goal.currency)}
                             </p>
                           </div>
-                          <div>
-                            <p className="text-[10px] text-slate-400">
+                          <div className="flex items-center justify-between sm:block">
+                            <p className="text-[11px] text-slate-400 sm:text-[10px]">
                               Ahorrar / mes
                             </p>
-                            <p className="mt-0.5 font-bold text-emerald-400">
+                            <p className="font-bold text-emerald-400 tabular-nums sm:mt-0.5">
                               {formatMoney(
                                 goal.requiredPerMonth,
                                 goal.currency,

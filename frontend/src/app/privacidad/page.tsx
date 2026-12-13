@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
-import { FinlyLogo } from "@/components/brand/FinlyLogo";
+import { Lock, ShieldCheck } from "lucide-react";
+import { LegalHeader } from "@/components/layout/LegalHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
-import { ThemeToggleButton } from "@/components/ThemeProvider";
 
 export const metadata: Metadata = {
   title: "Política de Privacidad — Finly",
@@ -14,23 +12,7 @@ export const metadata: Metadata = {
 export default function PrivacyPolicyPage() {
   return (
     <div className="flex min-h-screen flex-col bg-[#0b0f17] text-white">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b0f17]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-5 py-3.5 sm:px-6">
-          <Link href="/" className="transition hover:opacity-90">
-            <FinlyLogo size="sm" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <ThemeToggleButton />
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Volver
-            </Link>
-          </div>
-        </div>
-      </header>
+      <LegalHeader />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-5 py-10 sm:px-6 sm:py-14">
         <div className="rounded-3xl border border-slate-800 bg-[#121826] p-6 sm:p-10">

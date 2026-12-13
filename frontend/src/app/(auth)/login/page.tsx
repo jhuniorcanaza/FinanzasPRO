@@ -164,6 +164,20 @@ export default function LoginPage() {
             Crear cuenta gratis
           </Link>
         </p>
+
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-4 text-[11px] text-slate-500">
+          <Link href="/privacidad" className="hover:text-emerald-400">
+            Privacidad
+          </Link>
+          <span>·</span>
+          <Link href="/terminos" className="hover:text-emerald-400">
+            Términos
+          </Link>
+          <span>·</span>
+          <span>
+            Hecho por <strong className="text-slate-400">Jhunior Sonco</strong>
+          </span>
+        </div>
       </div>
     </main>
   );

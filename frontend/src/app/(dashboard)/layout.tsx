@@ -454,6 +454,21 @@ export default function DashboardLayout({
           <LogOut className="h-4 w-4" />
           Cerrar sesión
         </button>
+
+        <div className="mt-2 border-t border-slate-800/70 px-3 pt-2.5 text-[10px] text-slate-500">
+          <div className="flex items-center gap-2">
+            <Link href="/privacidad" className="hover:text-emerald-400">
+              Privacidad
+            </Link>
+            <span>·</span>
+            <Link href="/terminos" className="hover:text-emerald-400">
+              Términos
+            </Link>
+          </div>
+          <p className="mt-1">
+            by <span className="font-semibold text-slate-400">Jhunior Sonco</span>
+          </p>
+        </div>
       </div>
     </div>
   );

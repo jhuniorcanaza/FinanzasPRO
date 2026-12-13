@@ -14,6 +14,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { FinlyLogo } from "@/components/brand/FinlyLogo";
+import { SiteFooter } from "@/components/layout/SiteFooter";
 import { ThemeToggleButton } from "@/components/ThemeProvider";
 
 const FEATURES = [
@@ -243,9 +244,7 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} Finly · Control Financiero e Inventario
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

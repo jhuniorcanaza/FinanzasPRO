@@ -54,7 +54,7 @@ const SCOPE_OPTIONS: Array<{
 ];
 
 export default function TransactionsPage() {
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats } = useUserProfile();
   const [period, setPeriod] = useState<PeriodFilter>("month");
   const [scope, setScope] = useState<"ALL" | "PERSONAL" | "RESALE" | "TRANSFER">("ALL");
   const [accountFilter, setAccountFilter] = useState("");
@@ -62,6 +62,7 @@ export default function TransactionsPage() {
   const [typeFilter, setTypeFilter] = useState("");
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [search, setSearch] = useState("");
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
@@ -203,20 +204,84 @@ export default function TransactionsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={!txRes || txRes.items.length === 0}
+            disabled={!txRes || txRes.items.length === 0 || exportingExcel}
             onClick={async () => {
               if (!txRes) return;
+              setExportingExcel(true);
+              setError(null);
               try {
-                await exportTransactionsExcel(txRes.items, period);
-                showToast("Movimientos exportados a Excel real (.xlsx).");
+                let itemsToExport = txRes.items;
+                if (txRes.pagination.total > txRes.items.length) {
+                  const params = new URLSearchParams();
+                  params.set("period", period);
+                  params.set("scope", scope);
+                  params.set("limit", "1000");
+                  if (accountFilter) params.set("accountId", accountFilter);
+                  if (categoryFilter) params.set("categoryId", categoryFilter);
+                  if (typeFilter) params.set("type", typeFilter);
+                  if (search.trim()) params.set("search", search.trim());
+                  const full = await apiFetch<TransactionsResponse>(
+                    `/transactions?${params.toString()}`,
+                  );
+                  itemsToExport = full.items;
+                }
+
+                const periodLabel =
+                  PERIOD_OPTIONS.find((p) => p.value === period)?.label ||
+                  period;
+                const activeFilters: string[] = [];
+                if (scope !== "ALL") {
+                  const sLabel =
+                    SCOPE_OPTIONS.find((s) => s.value === scope)?.label || scope;
+                  activeFilters.push(`Módulo: ${sLabel}`);
+                }
+                if (accountFilter) {
+                  const accName = accountsRes?.accounts.find(
+                    (a) => a.id === accountFilter,
+                  )?.name;
+                  if (accName) activeFilters.push(`Cuenta: ${accName}`);
+                }
+                if (categoryFilter) {
+                  const catName = categories.find(
+                    (c) => c.id === categoryFilter,
+                  )?.name;
+                  if (catName) activeFilters.push(`Categoría: ${catName}`);
+                }
+                if (search.trim()) {
+                  activeFilters.push(`Búsqueda: "${search.trim()}"`);
+                }
+
+                const userName =
+                  profile?.nickname ||
+                  profile?.fullName ||
+                  profile?.email?.split("@")[0] ||
+                  undefined;
+
+                await exportTransactionsExcel(itemsToExport, period, {
+                  periodLabel,
+                  filterSummary:
+                    activeFilters.length > 0
+                      ? activeFilters.join(", ")
+                      : undefined,
+                  userName,
+                });
+                showToast(
+                  "Excel ejecutivo (.xlsx) descargado con Movimientos y Resumen por Cuenta/Categoría.",
+                );
               } catch {
                 setError("No se pudo generar el archivo Excel.");
+              } finally {
+                setExportingExcel(false);
               }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
-            title="Descargar Excel (CSV)"
+            title="Descargar reporte en Excel (.xlsx)"
           >
-            <Download className="h-4 w-4 text-emerald-400" />
+            {exportingExcel ? (
+              <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+            ) : (
+              <Download className="h-4 w-4 text-emerald-400" />
+            )}
             Excel
           </button>
 

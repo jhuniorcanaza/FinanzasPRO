@@ -71,7 +71,7 @@ const STATUS_BADGE: Record<
 };
 
 export default function ResalePage() {
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats } = useUserProfile();
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "ACTIVE" | ResaleStatus
   >("ALL");
@@ -186,7 +186,12 @@ export default function ResalePage() {
             onClick={async () => {
               if (!resaleRes) return;
               try {
-                await exportInventoryExcel(resaleRes.items, currency);
+                const userName =
+                  profile?.nickname ||
+                  profile?.fullName ||
+                  profile?.email?.split("@")[0] ||
+                  undefined;
+                await exportInventoryExcel(resaleRes.items, currency, userName);
                 showToast(
                   "Inventario y ventas detalladas exportados a Excel real (.xlsx).",
                 );
@@ -195,6 +200,7 @@ export default function ResalePage() {
               }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
+            title="Descargar inventario en Excel (.xlsx)"
           >
             <Download className="h-4 w-4 text-emerald-400" />
             Excel

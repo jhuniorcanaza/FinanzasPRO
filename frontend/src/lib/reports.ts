@@ -1,3 +1,4 @@
+import type ExcelJS from "exceljs";
 import type {
   AccountItem,
   Currency,
@@ -33,6 +34,12 @@ export interface FullReportPayload {
   };
 }
 
+export interface TransactionsExcelMeta {
+  periodLabel?: string;
+  filterSummary?: string;
+  userName?: string;
+}
+
 const TX_TYPE_LABELS: Record<string, string> = {
   INCOME: "Ingreso",
   EXPENSE: "Gasto",
@@ -45,6 +52,12 @@ const TX_TYPE_LABELS: Record<string, string> = {
   ADJUSTMENT: "Ajuste de Saldo",
 };
 
+const SCOPE_LABELS: Record<string, string> = {
+  PERSONAL: "Personal",
+  RESALE: "Inventario",
+  TRANSFER: "Traspaso",
+};
+
 const RESALE_STATUS_LABELS: Record<string, string> = {
   IN_STOCK: "En stock",
   IN_REPAIR: "En reparación",
@@ -52,9 +65,114 @@ const RESALE_STATUS_LABELS: Record<string, string> = {
   SOLD: "Vendido",
 };
 
+const GOAL_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "En curso",
+  COMPLETED: "Completado",
+  PAUSED: "Pausado",
+  CANCELLED: "Cancelado",
+};
+
+const CURRENCY_SHORT: Record<string, string> = {
+  BOB: "Bs",
+  USD: "USD",
+};
+
+const NUM_FMT_MONEY = "#,##0.00";
+const NUM_FMT_SIGNED = "+#,##0.00;-#,##0.00;0.00";
+const NUM_FMT_PERCENT = "0.0%";
+
+const BORDER_LIGHT: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFE2E8F0" } },
+  bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+  left: { style: "thin", color: { argb: "FFE2E8F0" } },
+  right: { style: "thin", color: { argb: "FFE2E8F0" } },
+};
+
+const BORDER_TOTAL: Partial<ExcelJS.Borders> = {
+  top: { style: "medium", color: { argb: "FF0F172A" } },
+  bottom: { style: "double", color: { argb: "FF0F172A" } },
+  left: { style: "thin", color: { argb: "FFCBD5E1" } },
+  right: { style: "thin", color: { argb: "FFCBD5E1" } },
+};
+
 function todaySlug(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function formatDateOnly(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("es-BO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatTimeOnly(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-BO", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function resolveCategoryLabel(tx: TransactionItem): string {
+  if (tx.category?.name) return tx.category.name;
+  switch (tx.type) {
+    case "TRANSFER":
+      return "Traspaso entre cuentas";
+    case "RESALE_PURCHASE":
+      return "Compra de inventario";
+    case "RESALE_SALE":
+      return "Venta de inventario";
+    case "RESALE_EXTRA_COST":
+      return "Costo extra inventario";
+    case "GOAL_CONTRIBUTION":
+      return "Objetivo de ahorro";
+    default:
+      return "Sin categoría";
+  }
+}
+
+function resolveAccountLabel(tx: TransactionItem): string {
+  if (tx.type === "TRANSFER" && tx.destinationAccount?.name) {
+    return `${tx.account.name} → ${tx.destinationAccount.name}`;
+  }
+  return tx.account.name;
+}
+
+function classifyTxFlow(tx: TransactionItem): {
+  inflow: number | null;
+  outflow: number | null;
+  net: number;
+  tone: "in" | "out" | "transfer";
+} {
+  if (tx.type === "TRANSFER") {
+    return { inflow: null, outflow: null, net: 0, tone: "transfer" };
+  }
+  const isOut =
+    tx.type === "EXPENSE" ||
+    tx.type === "RESALE_PURCHASE" ||
+    tx.type === "RESALE_EXTRA_COST" ||
+    tx.type === "GOAL_CONTRIBUTION";
+  if (isOut) {
+    return {
+      inflow: null,
+      outflow: Math.abs(tx.amount),
+      net: -Math.abs(tx.amount),
+      tone: "out",
+    };
+  }
+  return {
+    inflow: Math.abs(tx.amount),
+    outflow: null,
+    net: Math.abs(tx.amount),
+    tone: "in",
+  };
 }
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -83,6 +201,17 @@ async function loadLogoDataUrl(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function colIndexToLetter(col: number): string {
+  let n = col;
+  let result = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    result = String.fromCharCode(65 + rem) + result;
+    n = Math.floor((n - 1) / 26);
+  }
+  return result;
 }
 
 // ============================================================================
@@ -266,13 +395,20 @@ export async function exportExecutivePdfReport(
         a.name,
         ACCOUNT_TYPE_LABELS[a.type] || a.type,
         a.isBusinessCapital ? "Capital de Negocio" : "Personal",
-        a.currency,
+        CURRENCY_SHORT[a.currency] || a.currency,
         formatMoney(a.currentBalance, a.currency),
       ]),
       styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [5, 150, 105],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: { 4: { halign: "right", fontStyle: "bold" } },
+      columnStyles: {
+        3: { halign: "center" },
+        4: { halign: "right", fontStyle: "bold" },
+      },
     });
     cursorY = getLastTableY() + 8;
   }
@@ -295,7 +431,11 @@ export async function exportExecutivePdfReport(
         formatMoney(c.total, cur),
       ]),
       styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
         1: { halign: "center" },
@@ -335,7 +475,11 @@ export async function exportExecutivePdfReport(
         it.roiPercent !== null ? `${it.roiPercent}%` : "—",
       ]),
       styles: { fontSize: 8, cellPadding: 2.2, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [2, 132, 199],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
         1: { halign: "center" },
@@ -365,7 +509,11 @@ export async function exportExecutivePdfReport(
         formatMoney(g.remainingAmount, g.currency),
       ]),
       styles: { fontSize: 8, cellPadding: 2.3, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [124, 58, 237], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [124, 58, 237],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
         1: { halign: "right" },
@@ -394,7 +542,11 @@ export async function exportExecutivePdfReport(
         d.status === "PAID" ? "Saldada" : "Pendiente",
       ]),
       styles: { fontSize: 8, cellPadding: 2.3, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [217, 119, 6],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
         2: { halign: "right" },
@@ -415,26 +567,27 @@ export async function exportExecutivePdfReport(
       margin: { left: margin, right: margin },
       head: [["Fecha", "Tipo", "Descripción", "Categoría", "Cuenta", "Monto"]],
       body: data.transactions.slice(0, 150).map((tx) => {
-        const isOut =
-          tx.type === "EXPENSE" ||
-          tx.type === "RESALE_PURCHASE" ||
-          tx.type === "RESALE_EXTRA_COST" ||
-          tx.type === "GOAL_CONTRIBUTION";
-        const prefix = tx.type === "TRANSFER" ? "↔ " : isOut ? "-" : "+";
+        const flow = classifyTxFlow(tx);
+        const prefix =
+          flow.tone === "transfer" ? "↔ " : flow.tone === "out" ? "-" : "+";
         return [
-          formatDateTime(tx.date),
+          `${formatDateOnly(tx.date)} ${formatTimeOnly(tx.date)}`,
           TX_TYPE_LABELS[tx.type] || tx.type,
           tx.description,
-          tx.category?.name ?? "—",
-          tx.account.name,
+          resolveCategoryLabel(tx),
+          resolveAccountLabel(tx),
           `${prefix}${formatMoney(tx.amount, tx.currency)}`,
         ];
       }),
       styles: { fontSize: 7.5, cellPadding: 2, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: "bold" },
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
-        0: { cellWidth: 28 },
+        0: { cellWidth: 27 },
         5: { halign: "right", fontStyle: "bold" },
       },
     });
@@ -466,33 +619,943 @@ export async function exportExecutivePdfReport(
 }
 
 // ============================================================================
-// 2. REAL MULTI-SHEET EXCEL (.xlsx) REPORTS (ExcelJS)
+// 2. EXECUTIVE EXCEL ENGINE HELPERS (ExcelJS)
 // ============================================================================
 
-function styleHeaderRow(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sheet: any,
-  rowIndex = 1,
-  argbBg = "FF059669",
+type ColAlign = "left" | "center" | "right";
+
+interface ColumnSpec {
+  header: string;
+  align: ColAlign;
+  minWidth: number;
+  maxWidth: number;
+  wrap?: boolean;
+}
+
+function configurePrintLandscape(ws: ExcelJS.Worksheet) {
+  ws.pageSetup = {
+    paperSize: 9, // A4
+    orientation: "landscape",
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    margins: {
+      left: 0.35,
+      right: 0.35,
+      top: 0.45,
+      bottom: 0.45,
+      header: 0.2,
+      footer: 0.2,
+    },
+  };
+}
+
+function addSheetBanner(
+  ws: ExcelJS.Worksheet,
+  colCount: number,
+  title: string,
+  subtitle: string,
+  accentArgb = "FF059669",
+): number {
+  const lastCol = colIndexToLetter(colCount);
+
+  // Row 1: Brand Title
+  ws.mergeCells(`A1:${lastCol}1`);
+  const titleRow = ws.getRow(1);
+  titleRow.height = 30;
+  const titleCell = ws.getCell("A1");
+  titleCell.value = `FINLY  ·  ${title.toUpperCase()}`;
+  titleCell.font = {
+    name: "Calibri",
+    bold: true,
+    size: 13,
+    color: { argb: "FFFFFFFF" },
+  };
+  titleCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF0F172A" },
+  };
+  titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  for (let c = 1; c <= colCount; c++) {
+    ws.getCell(1, c).border = {
+      bottom: { style: "medium", color: { argb: accentArgb } },
+    };
+  }
+
+  // Row 2: Subtitle metadata strip
+  ws.mergeCells(`A2:${lastCol}2`);
+  const subRow = ws.getRow(2);
+  subRow.height = 20;
+  const subCell = ws.getCell("A2");
+  subCell.value = subtitle;
+  subCell.font = {
+    name: "Calibri",
+    size: 9.5,
+    color: { argb: "FF475569" },
+  };
+  subCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFF1F5F9" },
+  };
+  subCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+
+  // Row 3: Clean spacer
+  ws.getRow(3).height = 8;
+
+  return 4; // Next row is table header
+}
+
+function writeTableHeader(
+  ws: ExcelJS.Worksheet,
+  rowIndex: number,
+  specs: ColumnSpec[],
+  bgArgb: string,
+  enableAutoFilter = true,
+  freezePane = true,
 ) {
-  const row = sheet.getRow(rowIndex);
-  row.height = 24;
-  row.eachCell((cell: {
-    font: unknown;
-    fill: unknown;
-    alignment: unknown;
-    border: unknown;
-  }) => {
-    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+  const row = ws.getRow(rowIndex);
+  row.height = 26;
+  specs.forEach((spec, i) => {
+    const cell = row.getCell(i + 1);
+    cell.value = spec.header;
+    cell.font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: "FFFFFFFF" },
+    };
     cell.fill = {
       type: "pattern",
       pattern: "solid",
-      fgColor: { argb: argbBg },
+      fgColor: { argb: bgArgb },
     };
-    cell.alignment = { vertical: "middle", horizontal: "left" };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: spec.align,
+      wrapText: false,
+    };
+    cell.border = {
+      top: { style: "thin", color: { argb: bgArgb } },
+      bottom: { style: "medium", color: { argb: "FF0F172A" } },
+      left: { style: "thin", color: { argb: "33FFFFFF" } },
+      right: { style: "thin", color: { argb: "33FFFFFF" } },
+    };
   });
-  sheet.views = [{ state: "frozen", ySplit: rowIndex }];
+
+  if (freezePane) {
+    ws.views = [{ state: "frozen", ySplit: rowIndex, showGridLines: true }];
+  }
+  if (enableAutoFilter) {
+    ws.autoFilter = {
+      from: { row: rowIndex, column: 1 },
+      to: { row: rowIndex, column: specs.length },
+    };
+  }
 }
+
+function styleDataRow(
+  row: ExcelJS.Row,
+  dataIndex: number,
+  specs: ColumnSpec[],
+) {
+  const isOdd = dataIndex % 2 === 1;
+  let maxWrappedLines = 1;
+
+  specs.forEach((spec, i) => {
+    const cell = row.getCell(i + 1);
+    cell.font = {
+      name: "Calibri",
+      size: 10,
+      color: { argb: "FF1E293B" },
+    };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: isOdd ? "FFF8FAFC" : "FFFFFFFF" },
+    };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: spec.align,
+      wrapText: Boolean(spec.wrap),
+    };
+    cell.border = BORDER_LIGHT;
+
+    if (spec.wrap && typeof cell.value === "string" && cell.value.length > spec.maxWidth - 4) {
+      const estimatedLines = Math.ceil(
+        cell.value.length / Math.max(16, spec.maxWidth - 4),
+      );
+      if (estimatedLines > maxWrappedLines) {
+        maxWrappedLines = estimatedLines;
+      }
+    }
+  });
+
+  row.height = Math.max(22, maxWrappedLines * 15 + 8);
+}
+
+function styleTotalRow(
+  row: ExcelJS.Row,
+  specs: ColumnSpec[],
+  bgArgb = "FFECFDF5",
+  textArgb = "FF0F172A",
+) {
+  row.height = 25;
+  specs.forEach((spec, i) => {
+    const cell = row.getCell(i + 1);
+    cell.font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: textArgb },
+    };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: bgArgb },
+    };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: spec.align,
+    };
+    cell.border = BORDER_TOTAL;
+  });
+}
+
+function autoFitColumns(
+  ws: ExcelJS.Worksheet,
+  specs: ColumnSpec[],
+  firstTableRow: number,
+  lastTableRow: number,
+) {
+  specs.forEach((spec, idx) => {
+    const colNumber = idx + 1;
+    let longest = spec.header.length + 3; // space for AutoFilter dropdown arrow
+
+    for (let r = firstTableRow; r <= lastTableRow; r++) {
+      const cell = ws.getRow(r).getCell(colNumber);
+      const raw = cell.value;
+      if (raw === null || raw === undefined || raw === "") continue;
+
+      let displayLen = 0;
+      if (typeof raw === "number") {
+        // Estimate formatted length e.g. "+1,234,567.89"
+        displayLen = raw.toLocaleString("es-BO", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).length + 3;
+      } else if (typeof raw === "object" && "formula" in raw) {
+        displayLen = 14;
+      } else {
+        const text = String(raw);
+        const lines = text.split(/\r?\n/);
+        displayLen = Math.max(...lines.map((l) => l.length));
+      }
+
+      if (displayLen > longest) {
+        longest = displayLen;
+      }
+    }
+
+    const padded = longest + (spec.align === "right" ? 4 : 4);
+    ws.getColumn(colNumber).width = Math.min(
+      spec.maxWidth,
+      Math.max(spec.minWidth, padded),
+    );
+  });
+}
+
+function addCreditFooter(ws: ExcelJS.Worksheet, colCount: number) {
+  ws.addRow([]);
+  const footerIdx = ws.rowCount + 1;
+  const lastCol = colIndexToLetter(colCount);
+  ws.mergeCells(`A${footerIdx}:${lastCol}${footerIdx}`);
+  const row = ws.getRow(footerIdx);
+  row.height = 18;
+  const cell = ws.getCell(`A${footerIdx}`);
+  cell.value =
+    "Generado por Finly (finly.lynnks.com.bo)  ·  Desarrollado por Jhunior Sonco";
+  cell.font = {
+    name: "Calibri",
+    italic: true,
+    size: 8.5,
+    color: { argb: "FF64748B" },
+  };
+  cell.alignment = { vertical: "middle", horizontal: "left" };
+}
+
+// ============================================================================
+// 3. SHARED SHEET BUILDERS (MOVIMIENTOS, RESUMEN, INVENTARIO, OBJETIVOS, DEUDAS)
+// ============================================================================
+
+const TX_SPECS: ColumnSpec[] = [
+  { header: "Fecha", align: "center", minWidth: 13, maxWidth: 15 },
+  { header: "Hora", align: "center", minWidth: 9, maxWidth: 11 },
+  { header: "Tipo", align: "center", minWidth: 18, maxWidth: 22 },
+  { header: "Módulo", align: "center", minWidth: 13, maxWidth: 16 },
+  { header: "Descripción", align: "left", minWidth: 28, maxWidth: 44, wrap: true },
+  { header: "Categoría", align: "left", minWidth: 18, maxWidth: 26 },
+  { header: "Cuenta / Banco", align: "left", minWidth: 17, maxWidth: 28 },
+  { header: "Entrada (+)", align: "right", minWidth: 14, maxWidth: 18 },
+  { header: "Salida (-)", align: "right", minWidth: 14, maxWidth: 18 },
+  { header: "Flujo Neto", align: "right", minWidth: 15, maxWidth: 19 },
+  { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+  { header: "Notas", align: "left", minWidth: 18, maxWidth: 36, wrap: true },
+];
+
+function buildTransactionsSheet(
+  wb: ExcelJS.Workbook,
+  items: TransactionItem[],
+  subtitle: string,
+) {
+  const ws = wb.addWorksheet("Movimientos");
+  configurePrintLandscape(ws);
+
+  const headerRowIdx = addSheetBanner(
+    ws,
+    TX_SPECS.length,
+    "Reporte de Movimientos",
+    subtitle,
+    "FF059669",
+  );
+  writeTableHeader(ws, headerRowIdx, TX_SPECS, "FF059669", true, true);
+
+  const firstDataRow = headerRowIdx + 1;
+
+  items.forEach((tx, idx) => {
+    const flow = classifyTxFlow(tx);
+    const curLabel = CURRENCY_SHORT[tx.currency] || tx.currency;
+
+    const row = ws.addRow([
+      formatDateOnly(tx.date),
+      formatTimeOnly(tx.date),
+      TX_TYPE_LABELS[tx.type] || tx.type,
+      SCOPE_LABELS[tx.scope] || tx.scope,
+      tx.description,
+      resolveCategoryLabel(tx),
+      resolveAccountLabel(tx),
+      flow.inflow ?? "",
+      flow.outflow ?? "",
+      flow.net,
+      curLabel,
+      tx.notes?.trim() ? tx.notes.trim() : "—",
+    ]);
+
+    styleDataRow(row, idx, TX_SPECS);
+
+    // Subtle semantic badge on Tipo cell (col 3)
+    const typeCell = row.getCell(3);
+    if (flow.tone === "in") {
+      typeCell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFECFDF5" },
+      };
+      typeCell.font = {
+        name: "Calibri",
+        bold: true,
+        size: 9.5,
+        color: { argb: "FF047857" },
+      };
+    } else if (flow.tone === "out") {
+      typeCell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFFFF1F2" },
+      };
+      typeCell.font = {
+        name: "Calibri",
+        bold: true,
+        size: 9.5,
+        color: { argb: "FFBE123C" },
+      };
+    } else {
+      typeCell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFF0F9FF" },
+      };
+      typeCell.font = {
+        name: "Calibri",
+        bold: true,
+        size: 9.5,
+        color: { argb: "FF0369A1" },
+      };
+    }
+
+    // Numeric styles on Entrada (8), Salida (9), Flujo Neto (10)
+    if (flow.inflow !== null) {
+      const c = row.getCell(8);
+      c.numFmt = NUM_FMT_MONEY;
+      c.font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FF059669" },
+      };
+    }
+    if (flow.outflow !== null) {
+      const c = row.getCell(9);
+      c.numFmt = NUM_FMT_MONEY;
+      c.font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FFE11D48" },
+      };
+    }
+    const netCell = row.getCell(10);
+    netCell.numFmt = NUM_FMT_SIGNED;
+    netCell.font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: {
+        argb:
+          flow.net > 0
+            ? "FF059669"
+            : flow.net < 0
+              ? "FFE11D48"
+              : "FF64748B",
+      },
+    };
+  });
+
+  const lastDataRow = ws.rowCount;
+  let lastTableRow = lastDataRow;
+
+  // Live Excel formula Totals row(s), currency-safe!
+  if (items.length > 0) {
+    const distinctCurrencies = Array.from(
+      new Set(items.map((t) => CURRENCY_SHORT[t.currency] || t.currency)),
+    );
+
+    if (distinctCurrencies.length === 1) {
+      const curLabel = distinctCurrencies[0];
+      const totalRow = ws.addRow([
+        "TOTAL",
+        "",
+        `${items.length} mov.`,
+        "",
+        "Resumen total del período (fórmulas automáticas)",
+        "",
+        "",
+        { formula: `SUM(H${firstDataRow}:H${lastDataRow})` },
+        { formula: `SUM(I${firstDataRow}:I${lastDataRow})` },
+        { formula: `SUM(J${firstDataRow}:J${lastDataRow})` },
+        curLabel,
+        "",
+      ]);
+      styleTotalRow(totalRow, TX_SPECS, "FFECFDF5", "FF0F172A");
+      totalRow.getCell(8).numFmt = NUM_FMT_MONEY;
+      totalRow.getCell(8).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FF047857" },
+      };
+      totalRow.getCell(9).numFmt = NUM_FMT_MONEY;
+      totalRow.getCell(9).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FFBE123C" },
+      };
+      totalRow.getCell(10).numFmt = NUM_FMT_SIGNED;
+      lastTableRow = totalRow.number;
+    } else {
+      for (const curLabel of distinctCurrencies) {
+        const countCur = items.filter(
+          (t) => (CURRENCY_SHORT[t.currency] || t.currency) === curLabel,
+        ).length;
+        const totalRow = ws.addRow([
+          `TOTAL ${curLabel}`,
+          "",
+          `${countCur} mov.`,
+          "",
+          `Subtotal automático en ${curLabel}`,
+          "",
+          "",
+          {
+            formula: `SUMIF(K${firstDataRow}:K${lastDataRow},"${curLabel}",H${firstDataRow}:H${lastDataRow})`,
+          },
+          {
+            formula: `SUMIF(K${firstDataRow}:K${lastDataRow},"${curLabel}",I${firstDataRow}:I${lastDataRow})`,
+          },
+          {
+            formula: `SUMIF(K${firstDataRow}:K${lastDataRow},"${curLabel}",J${firstDataRow}:J${lastDataRow})`,
+          },
+          curLabel,
+          "",
+        ]);
+        styleTotalRow(totalRow, TX_SPECS, "FFECFDF5", "FF0F172A");
+        totalRow.getCell(8).numFmt = NUM_FMT_MONEY;
+        totalRow.getCell(8).font = {
+          name: "Calibri",
+          bold: true,
+          size: 10,
+          color: { argb: "FF047857" },
+        };
+        totalRow.getCell(9).numFmt = NUM_FMT_MONEY;
+        totalRow.getCell(9).font = {
+          name: "Calibri",
+          bold: true,
+          size: 10,
+          color: { argb: "FFBE123C" },
+        };
+        totalRow.getCell(10).numFmt = NUM_FMT_SIGNED;
+        lastTableRow = totalRow.number;
+      }
+    }
+  }
+
+  autoFitColumns(ws, TX_SPECS, headerRowIdx, lastTableRow);
+  addCreditFooter(ws, TX_SPECS.length);
+}
+
+function buildTransactionsBreakdownSheet(
+  wb: ExcelJS.Workbook,
+  items: TransactionItem[],
+  subtitle: string,
+) {
+  const ws = wb.addWorksheet("Resumen por Cuenta y Cat.");
+  configurePrintLandscape(ws);
+
+  const specs: ColumnSpec[] = [
+    { header: "Cuenta / Categoría", align: "left", minWidth: 26, maxWidth: 36 },
+    { header: "Detalle", align: "center", minWidth: 15, maxWidth: 20 },
+    { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+    { header: "Movimientos", align: "center", minWidth: 14, maxWidth: 16 },
+    { header: "Entradas (+)", align: "right", minWidth: 15, maxWidth: 18 },
+    { header: "Salidas (-)", align: "right", minWidth: 15, maxWidth: 18 },
+    { header: "Flujo Neto", align: "right", minWidth: 15, maxWidth: 19 },
+  ];
+
+  const startRow = addSheetBanner(
+    ws,
+    specs.length,
+    "Resumen por Cuenta y Categoría",
+    subtitle,
+    "FF0F172A",
+  );
+
+  // Aggregate by Account + Currency
+  const byAcc = new Map<
+    string,
+    {
+      name: string;
+      cur: string;
+      count: number;
+      inflow: number;
+      outflow: number;
+      net: number;
+    }
+  >();
+
+  // Aggregate by Category + Scope + Currency
+  const byCat = new Map<
+    string,
+    {
+      name: string;
+      scope: string;
+      cur: string;
+      count: number;
+      inflow: number;
+      outflow: number;
+      net: number;
+    }
+  >();
+
+  for (const tx of items) {
+    const flow = classifyTxFlow(tx);
+    const curLabel = CURRENCY_SHORT[tx.currency] || tx.currency;
+
+    const accKey = `${tx.account.name}__${curLabel}`;
+    const accEntry = byAcc.get(accKey) ?? {
+      name: tx.account.name,
+      cur: curLabel,
+      count: 0,
+      inflow: 0,
+      outflow: 0,
+      net: 0,
+    };
+    accEntry.count += 1;
+    accEntry.inflow += flow.inflow ?? 0;
+    accEntry.outflow += flow.outflow ?? 0;
+    accEntry.net += flow.net;
+    byAcc.set(accKey, accEntry);
+
+    const catLabel = resolveCategoryLabel(tx);
+    const scopeLabel = SCOPE_LABELS[tx.scope] || tx.scope;
+    const catKey = `${catLabel}__${scopeLabel}__${curLabel}`;
+    const catEntry = byCat.get(catKey) ?? {
+      name: catLabel,
+      scope: scopeLabel,
+      cur: curLabel,
+      count: 0,
+      inflow: 0,
+      outflow: 0,
+      net: 0,
+    };
+    catEntry.count += 1;
+    catEntry.inflow += flow.inflow ?? 0;
+    catEntry.outflow += flow.outflow ?? 0;
+    catEntry.net += flow.net;
+    byCat.set(catKey, catEntry);
+  }
+
+  // Table 1: By Account
+  writeTableHeader(
+    ws,
+    startRow,
+    [
+      { ...specs[0], header: "Cuenta / Banco" },
+      { ...specs[1], header: "Tipo de Agrupación" },
+      specs[2],
+      specs[3],
+      specs[4],
+      specs[5],
+      specs[6],
+    ],
+    "FF059669",
+    false,
+    true,
+  );
+
+  const accRows = Array.from(byAcc.values()).sort(
+    (a, b) => b.outflow + b.inflow - (a.outflow + a.inflow),
+  );
+  accRows.forEach((a, idx) => {
+    const r = ws.addRow([
+      a.name,
+      "Cuenta",
+      a.cur,
+      a.count,
+      a.inflow,
+      a.outflow,
+      a.net,
+    ]);
+    styleDataRow(r, idx, specs);
+    r.getCell(5).numFmt = NUM_FMT_MONEY;
+    r.getCell(5).font = { name: "Calibri", bold: true, size: 10, color: { argb: "FF059669" } };
+    r.getCell(6).numFmt = NUM_FMT_MONEY;
+    r.getCell(6).font = { name: "Calibri", bold: true, size: 10, color: { argb: "FFE11D48" } };
+    r.getCell(7).numFmt = NUM_FMT_SIGNED;
+    r.getCell(7).font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: a.net >= 0 ? "FF059669" : "FFE11D48" },
+    };
+  });
+
+  // Spacer + Table 2: By Category
+  ws.addRow([]);
+  const catHeaderRow = ws.rowCount + 1;
+  writeTableHeader(
+    ws,
+    catHeaderRow,
+    [
+      { ...specs[0], header: "Categoría" },
+      { ...specs[1], header: "Módulo" },
+      specs[2],
+      specs[3],
+      specs[4],
+      specs[5],
+      specs[6],
+    ],
+    "FF0F172A",
+    false,
+    false,
+  );
+
+  const catRows = Array.from(byCat.values()).sort(
+    (a, b) => b.outflow + b.inflow - (a.outflow + a.inflow),
+  );
+  catRows.forEach((c, idx) => {
+    const r = ws.addRow([
+      c.name,
+      c.scope,
+      c.cur,
+      c.count,
+      c.inflow,
+      c.outflow,
+      c.net,
+    ]);
+    styleDataRow(r, idx, specs);
+    r.getCell(5).numFmt = NUM_FMT_MONEY;
+    r.getCell(5).font = { name: "Calibri", bold: true, size: 10, color: { argb: "FF059669" } };
+    r.getCell(6).numFmt = NUM_FMT_MONEY;
+    r.getCell(6).font = { name: "Calibri", bold: true, size: 10, color: { argb: "FFE11D48" } };
+    r.getCell(7).numFmt = NUM_FMT_SIGNED;
+    r.getCell(7).font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: c.net >= 0 ? "FF059669" : "FFE11D48" },
+    };
+  });
+
+  autoFitColumns(ws, specs, startRow, ws.rowCount);
+  addCreditFooter(ws, specs.length);
+}
+
+const INV_SPECS: ColumnSpec[] = [
+  { header: "Producto / Lote", align: "left", minWidth: 26, maxWidth: 38, wrap: true },
+  { header: "Estado", align: "center", minWidth: 14, maxWidth: 16 },
+  { header: "Cant.", align: "center", minWidth: 9, maxWidth: 11 },
+  { header: "Vendidos", align: "center", minWidth: 11, maxWidth: 13 },
+  { header: "En Stock", align: "center", minWidth: 11, maxWidth: 13 },
+  { header: "Origen", align: "left", minWidth: 16, maxWidth: 24 },
+  { header: "Fecha Compra", align: "center", minWidth: 14, maxWidth: 16 },
+  { header: "Compra Total", align: "right", minWidth: 14, maxWidth: 17 },
+  { header: "Costo c/u", align: "right", minWidth: 13, maxWidth: 16 },
+  { header: "Costos Extra", align: "right", minWidth: 14, maxWidth: 16 },
+  { header: "Capital Stock", align: "right", minWidth: 15, maxWidth: 18 },
+  { header: "Vendido Total", align: "right", minWidth: 15, maxWidth: 18 },
+  { header: "Ganancia Neta", align: "right", minWidth: 15, maxWidth: 18 },
+  { header: "ROI %", align: "right", minWidth: 11, maxWidth: 13 },
+  { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+];
+
+const SALES_SPECS: ColumnSpec[] = [
+  { header: "Producto", align: "left", minWidth: 26, maxWidth: 36, wrap: true },
+  { header: "Fecha", align: "center", minWidth: 13, maxWidth: 15 },
+  { header: "Hora", align: "center", minWidth: 9, maxWidth: 11 },
+  { header: "Unidades", align: "center", minWidth: 11, maxWidth: 13 },
+  { header: "Monto Venta", align: "right", minWidth: 14, maxWidth: 17 },
+  { header: "Precio c/u", align: "right", minWidth: 13, maxWidth: 16 },
+  { header: "Costo Asignado", align: "right", minWidth: 15, maxWidth: 18 },
+  { header: "Costo Envío", align: "right", minWidth: 13, maxWidth: 16 },
+  { header: "Ganancia Neta", align: "right", minWidth: 15, maxWidth: 18 },
+  { header: "ROI %", align: "right", minWidth: 11, maxWidth: 13 },
+  { header: "Cuenta Cobro", align: "left", minWidth: 16, maxWidth: 24 },
+  { header: "Comprador", align: "left", minWidth: 16, maxWidth: 24 },
+  { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+];
+
+function buildInventorySheets(
+  wb: ExcelJS.Workbook,
+  items: ResaleItem[],
+  subtitle: string,
+  sheetName = "Inventario y Ventas",
+) {
+  const wsInv = wb.addWorksheet(sheetName);
+  configurePrintLandscape(wsInv);
+
+  const headerRowIdx = addSheetBanner(
+    wsInv,
+    INV_SPECS.length,
+    "Inventario, Lotes y Rentabilidad",
+    subtitle,
+    "FF0284C7",
+  );
+  writeTableHeader(wsInv, headerRowIdx, INV_SPECS, "FF0284C7", true, true);
+
+  const firstDataRow = headerRowIdx + 1;
+
+  const partialSalesRows: Array<{
+    product: string;
+    date: string;
+    time: string;
+    qty: number;
+    salePrice: number;
+    unitSalePrice: number;
+    allocatedCost: number;
+    deliveryCost: number;
+    netProfit: number;
+    roi: number;
+    account: string;
+    buyer: string;
+    cur: string;
+  }> = [];
+
+  items.forEach((it, idx) => {
+    const curLabel = CURRENCY_SHORT[it.currency] || it.currency;
+    const row = wsInv.addRow([
+      it.name,
+      RESALE_STATUS_LABELS[it.status] || it.status,
+      it.quantity,
+      it.soldQuantity,
+      it.remainingQuantity,
+      it.source?.trim() ? it.source.trim() : "—",
+      formatDateOnly(it.purchaseDate),
+      it.purchasePrice,
+      it.unitCost,
+      it.extraCostsTotal,
+      it.remainingCapitalInStock,
+      it.salePrice ?? "",
+      it.netProfit ?? "",
+      it.roiPercent !== null ? it.roiPercent / 100 : "",
+      curLabel,
+    ]);
+
+    styleDataRow(row, idx, INV_SPECS);
+
+    for (const colIdx of [8, 9, 10, 11, 12, 13]) {
+      const c = row.getCell(colIdx);
+      if (typeof c.value === "number") {
+        c.numFmt = colIdx === 13 ? NUM_FMT_SIGNED : NUM_FMT_MONEY;
+      }
+    }
+    if (typeof it.netProfit === "number") {
+      row.getCell(13).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: it.netProfit >= 0 ? "FF059669" : "FFE11D48" },
+      };
+    }
+    if (typeof row.getCell(14).value === "number") {
+      row.getCell(14).numFmt = NUM_FMT_PERCENT;
+      row.getCell(14).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FF0284C7" },
+      };
+    }
+
+    for (const s of it.sales ?? []) {
+      partialSalesRows.push({
+        product: it.name,
+        date: formatDateOnly(s.saleDate),
+        time: formatTimeOnly(s.saleDate),
+        qty: s.quantity,
+        salePrice: s.salePrice,
+        unitSalePrice: s.unitSalePrice,
+        allocatedCost: s.allocatedCost,
+        deliveryCost: s.deliveryCost,
+        netProfit: s.netProfit,
+        roi: s.roiPercent / 100,
+        account: s.saleAccount.name,
+        buyer: s.buyerName?.trim() ? s.buyerName.trim() : "—",
+        cur: CURRENCY_SHORT[s.currency] || s.currency,
+      });
+    }
+  });
+
+  const lastDataRow = wsInv.rowCount;
+  let lastTableRow = lastDataRow;
+
+  if (items.length > 0) {
+    const curLabel = CURRENCY_SHORT[items[0].currency] || items[0].currency;
+    const totalRow = wsInv.addRow([
+      `TOTAL INVENTARIO (${items.length} lotes)`,
+      "",
+      { formula: `SUM(C${firstDataRow}:C${lastDataRow})` },
+      { formula: `SUM(D${firstDataRow}:D${lastDataRow})` },
+      { formula: `SUM(E${firstDataRow}:E${lastDataRow})` },
+      "",
+      "",
+      { formula: `SUM(H${firstDataRow}:H${lastDataRow})` },
+      "",
+      { formula: `SUM(J${firstDataRow}:J${lastDataRow})` },
+      { formula: `SUM(K${firstDataRow}:K${lastDataRow})` },
+      { formula: `SUM(L${firstDataRow}:L${lastDataRow})` },
+      { formula: `SUM(M${firstDataRow}:M${lastDataRow})` },
+      "",
+      curLabel,
+    ]);
+    styleTotalRow(totalRow, INV_SPECS, "FFF0F9FF", "FF0F172A");
+    for (const colIdx of [8, 10, 11, 12]) {
+      totalRow.getCell(colIdx).numFmt = NUM_FMT_MONEY;
+    }
+    totalRow.getCell(13).numFmt = NUM_FMT_SIGNED;
+    totalRow.getCell(13).font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: "FF047857" },
+    };
+    lastTableRow = totalRow.number;
+  }
+
+  autoFitColumns(wsInv, INV_SPECS, headerRowIdx, lastTableRow);
+  addCreditFooter(wsInv, INV_SPECS.length);
+
+  // Second tab: Detailed partial sales if any exist
+  if (partialSalesRows.length > 0) {
+    const wsSales = wb.addWorksheet("Ventas Detalladas");
+    configurePrintLandscape(wsSales);
+
+    const salesHeaderRow = addSheetBanner(
+      wsSales,
+      SALES_SPECS.length,
+      "Detalle de Ventas Realizadas",
+      `${subtitle}  ·  ${partialSalesRows.length} ventas registradas`,
+      "FF059669",
+    );
+    writeTableHeader(wsSales, salesHeaderRow, SALES_SPECS, "FF059669", true, true);
+
+    const firstSaleRow = salesHeaderRow + 1;
+    partialSalesRows.forEach((s, idx) => {
+      const r = wsSales.addRow([
+        s.product,
+        s.date,
+        s.time,
+        s.qty,
+        s.salePrice,
+        s.unitSalePrice,
+        s.allocatedCost,
+        s.deliveryCost,
+        s.netProfit,
+        s.roi,
+        s.account,
+        s.buyer,
+        s.cur,
+      ]);
+      styleDataRow(r, idx, SALES_SPECS);
+      for (const colIdx of [5, 6, 7, 8]) {
+        r.getCell(colIdx).numFmt = NUM_FMT_MONEY;
+      }
+      r.getCell(9).numFmt = NUM_FMT_SIGNED;
+      r.getCell(9).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: s.netProfit >= 0 ? "FF059669" : "FFE11D48" },
+      };
+      r.getCell(10).numFmt = NUM_FMT_PERCENT;
+    });
+
+    const lastSaleRow = wsSales.rowCount;
+    const totalSaleRow = wsSales.addRow([
+      `TOTAL VENTAS (${partialSalesRows.length})`,
+      "",
+      "",
+      { formula: `SUM(D${firstSaleRow}:D${lastSaleRow})` },
+      { formula: `SUM(E${firstSaleRow}:E${lastSaleRow})` },
+      "",
+      { formula: `SUM(G${firstSaleRow}:G${lastSaleRow})` },
+      { formula: `SUM(H${firstSaleRow}:H${lastSaleRow})` },
+      { formula: `SUM(I${firstSaleRow}:I${lastSaleRow})` },
+      "",
+      "",
+      "",
+      partialSalesRows[0].cur,
+    ]);
+    styleTotalRow(totalSaleRow, SALES_SPECS, "FFECFDF5", "FF0F172A");
+    for (const colIdx of [5, 7, 8]) {
+      totalSaleRow.getCell(colIdx).numFmt = NUM_FMT_MONEY;
+    }
+    totalSaleRow.getCell(9).numFmt = NUM_FMT_SIGNED;
+    totalSaleRow.getCell(9).font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: { argb: "FF047857" },
+    };
+
+    autoFitColumns(wsSales, SALES_SPECS, salesHeaderRow, totalSaleRow.number);
+    addCreditFooter(wsSales, SALES_SPECS.length);
+  }
+}
+
+// ============================================================================
+// 4. FULL MULTI-SHEET EXECUTIVE EXCEL WORKBOOK
+// ============================================================================
 
 export async function exportFullExcelReport(
   data: FullReportPayload,
@@ -503,242 +1566,342 @@ export async function exportFullExcelReport(
   wb.created = data.generatedAt;
 
   const cur = data.currency;
+  const curLabel = CURRENCY_SHORT[cur] || cur;
   const activeAccounts = data.accounts.filter((a) => !a.isArchived);
   const totalBalanceCur = activeAccounts
     .filter((a) => a.currency === cur)
     .reduce((sum, a) => sum + a.currentBalance, 0);
 
+  const generatedLabel = formatDateTime(data.generatedAt.toISOString());
+  const baseSubtitle = `Titular: ${data.userName} (${data.userEmail})  ·  Período: ${data.periodLabel}  ·  Moneda: ${curLabel}  ·  Generado: ${generatedLabel}`;
+
   // SHEET 1: RESUMEN Y CUENTAS
   const wsSummary = wb.addWorksheet("Resumen y Cuentas");
-  wsSummary.columns = [
-    { key: "c1", width: 28 },
-    { key: "c2", width: 22 },
-    { key: "c3", width: 22 },
-    { key: "c4", width: 14 },
-    { key: "c5", width: 18 },
+  configurePrintLandscape(wsSummary);
+
+  const summarySpecs: ColumnSpec[] = [
+    { header: "Indicador / Cuenta", align: "left", minWidth: 30, maxWidth: 38 },
+    { header: "Tipo", align: "left", minWidth: 20, maxWidth: 26 },
+    { header: "Ámbito", align: "center", minWidth: 18, maxWidth: 22 },
+    { header: "Moneda", align: "center", minWidth: 11, maxWidth: 13 },
+    { header: "Monto / Saldo", align: "right", minWidth: 16, maxWidth: 20 },
   ];
 
-  wsSummary.addRow(["FINLY — REPORTE FINANCIERO COMPLETO"]);
-  wsSummary.getRow(1).font = {
-    bold: true,
-    size: 14,
-    color: { argb: "FF059669" },
-  };
-  wsSummary.addRow([
-    "Titular",
-    data.userName,
-    "Período",
-    data.periodLabel,
-    "",
-  ]);
-  wsSummary.addRow([
-    "Correo",
-    data.userEmail,
-    "Generado",
-    formatDateTime(data.generatedAt.toISOString()),
-    "",
-  ]);
-  wsSummary.addRow([]);
+  const kpiHeaderRow = addSheetBanner(
+    wsSummary,
+    summarySpecs.length,
+    "Reporte Financiero Completo",
+    baseSubtitle,
+    "FF059669",
+  );
 
-  wsSummary.addRow(["INDICADOR CLAVE", "MONTO", "MONEDA"]);
-  styleHeaderRow(wsSummary, 5, "FF0F172A");
+  writeTableHeader(
+    wsSummary,
+    kpiHeaderRow,
+    [
+      { ...summarySpecs[0], header: "Indicador Clave" },
+      { ...summarySpecs[1], header: "Categoría" },
+      { ...summarySpecs[2], header: "Período" },
+      summarySpecs[3],
+      { ...summarySpecs[4], header: "Monto" },
+    ],
+    "FF0F172A",
+    false,
+    true,
+  );
 
-  const kpiRows = [
-    ["Balance Total en Cuentas", totalBalanceCur, cur],
-    ["Ingresos del Período", data.analytics?.totals.income ?? 0, cur],
-    ["Gastos Personales del Período", data.analytics?.totals.expense ?? 0, cur],
+  const kpiRows: Array<[string, string, string, string, number]> = [
+    ["Balance Total en Cuentas", "Liquidez", "Actual", curLabel, totalBalanceCur],
+    [
+      "Ingresos Personales",
+      "Flujo Personal",
+      data.periodLabel,
+      curLabel,
+      data.analytics?.totals.income ?? 0,
+    ],
+    [
+      "Gastos Personales",
+      "Flujo Personal",
+      data.periodLabel,
+      curLabel,
+      data.analytics?.totals.expense ?? 0,
+    ],
     [
       "Balance Neto Personal",
+      "Flujo Personal",
+      data.periodLabel,
+      curLabel,
       (data.analytics?.totals.income ?? 0) -
         (data.analytics?.totals.expense ?? 0),
-      cur,
     ],
     ...(data.resaleSummary
-      ? [
-          ["Capital en Stock (Inventario)", data.resaleSummary.capitalInStock, cur],
-          ["Ganancia Inventario (Mes)", data.resaleSummary.profitThisMonth, cur],
-          ["Ganancia Inventario (Histórica)", data.resaleSummary.profitAllTime, cur],
-        ]
+      ? ([
+          [
+            "Capital en Stock (Inventario)",
+            "Inventario",
+            "Actual",
+            curLabel,
+            data.resaleSummary.capitalInStock,
+          ],
+          [
+            "Ganancia Inventario (Mes)",
+            "Inventario",
+            "Este mes",
+            curLabel,
+            data.resaleSummary.profitThisMonth,
+          ],
+          [
+            "Ganancia Inventario (Histórica)",
+            "Inventario",
+            "Histórico",
+            curLabel,
+            data.resaleSummary.profitAllTime,
+          ],
+        ] as Array<[string, string, string, string, number]>)
       : []),
   ];
-  for (const r of kpiRows) {
+
+  kpiRows.forEach((r, idx) => {
     const added = wsSummary.addRow(r);
-    added.getCell(2).numFmt = "#,##0.00";
-    added.getCell(2).font = { bold: true };
-  }
+    styleDataRow(added, idx, summarySpecs);
+    const valCell = added.getCell(5);
+    valCell.numFmt = NUM_FMT_MONEY;
+    valCell.font = {
+      name: "Calibri",
+      bold: true,
+      size: 10,
+      color: {
+        argb:
+          r[0].includes("Gastos")
+            ? "FFE11D48"
+            : r[4] >= 0
+              ? "FF047857"
+              : "FFE11D48",
+      },
+    };
+  });
 
   if (data.sections.accounts && activeAccounts.length > 0) {
     wsSummary.addRow([]);
-    const headerIdx = wsSummary.rowCount + 1;
-    wsSummary.addRow([
-      "Cuenta / Banco",
-      "Tipo",
-      "Ámbito",
-      "Moneda",
-      "Saldo Actual",
-    ]);
-    styleHeaderRow(wsSummary, headerIdx, "FF059669");
+    const accHeaderIdx = wsSummary.rowCount + 1;
+    writeTableHeader(
+      wsSummary,
+      accHeaderIdx,
+      [
+        { ...summarySpecs[0], header: "Cuenta / Banco" },
+        summarySpecs[1],
+        summarySpecs[2],
+        summarySpecs[3],
+        { ...summarySpecs[4], header: "Saldo Actual" },
+      ],
+      "FF059669",
+      false,
+      false,
+    );
 
-    for (const acc of activeAccounts) {
+    const firstAccRow = accHeaderIdx + 1;
+    activeAccounts.forEach((acc, idx) => {
       const row = wsSummary.addRow([
         acc.name,
         ACCOUNT_TYPE_LABELS[acc.type] || acc.type,
         acc.isBusinessCapital ? "Capital de Negocio" : "Personal",
-        acc.currency,
+        CURRENCY_SHORT[acc.currency] || acc.currency,
         acc.currentBalance,
       ]);
-      row.getCell(5).numFmt = "#,##0.00";
+      styleDataRow(row, idx, summarySpecs);
+      row.getCell(5).numFmt = NUM_FMT_MONEY;
+      row.getCell(5).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FF0F172A" },
+      };
+    });
+
+    const lastAccRow = wsSummary.rowCount;
+    const accCurrencies = Array.from(
+      new Set(activeAccounts.map((a) => CURRENCY_SHORT[a.currency] || a.currency)),
+    );
+    for (const cLabel of accCurrencies) {
+      const totRow = wsSummary.addRow([
+        `TOTAL CUENTAS (${cLabel})`,
+        "",
+        "",
+        cLabel,
+        accCurrencies.length === 1
+          ? { formula: `SUM(E${firstAccRow}:E${lastAccRow})` }
+          : {
+              formula: `SUMIF(D${firstAccRow}:D${lastAccRow},"${cLabel}",E${firstAccRow}:E${lastAccRow})`,
+            },
+      ]);
+      styleTotalRow(totRow, summarySpecs, "FFECFDF5", "FF0F172A");
+      totRow.getCell(5).numFmt = NUM_FMT_MONEY;
     }
   }
+
+  autoFitColumns(wsSummary, summarySpecs, kpiHeaderRow, wsSummary.rowCount);
+  addCreditFooter(wsSummary, summarySpecs.length);
 
   // SHEET 2: MOVIMIENTOS
   if (data.sections.transactions) {
-    const wsTx = wb.addWorksheet("Movimientos");
-    wsTx.columns = [
-      { header: "Fecha y Hora", key: "date", width: 20 },
-      { header: "Tipo", key: "type", width: 18 },
-      { header: "Ámbito", key: "scope", width: 14 },
-      { header: "Descripción", key: "desc", width: 34 },
-      { header: "Categoría", key: "cat", width: 18 },
-      { header: "Cuenta / Banco", key: "acc", width: 20 },
-      { header: "Monto", key: "amount", width: 15 },
-      { header: "Moneda", key: "cur", width: 10 },
-      { header: "Notas", key: "notes", width: 28 },
-    ];
-    styleHeaderRow(wsTx, 1, "FF059669");
-
-    for (const tx of data.transactions) {
-      const row = wsTx.addRow({
-        date: formatDateTime(tx.date),
-        type: TX_TYPE_LABELS[tx.type] || tx.type,
-        scope: tx.scope,
-        desc: tx.description,
-        cat: tx.category?.name ?? "",
-        acc: tx.account.name,
-        amount: tx.amount,
-        cur: tx.currency,
-        notes: tx.notes ?? "",
-      });
-      row.getCell("amount").numFmt = "#,##0.00";
-    }
+    buildTransactionsSheet(
+      wb,
+      data.transactions,
+      `${baseSubtitle}  ·  ${data.transactions.length} movimientos`,
+    );
   }
 
-  // SHEET 3: INVENTARIO Y VENTAS
+  // SHEET 3 (+ 3b): INVENTARIO Y VENTAS (+ VENTAS DETALLADAS)
   if (data.sections.inventory && data.resaleItems.length > 0) {
-    const wsInv = wb.addWorksheet("Inventario y Ventas");
-    wsInv.columns = [
-      { header: "Producto", key: "name", width: 30 },
-      { header: "Estado", key: "status", width: 14 },
-      { header: "Cantidad", key: "qty", width: 10 },
-      { header: "Vendidos", key: "sold", width: 10 },
-      { header: "En Stock", key: "rem", width: 10 },
-      { header: "Origen", key: "source", width: 20 },
-      { header: "Fecha Compra", key: "date", width: 18 },
-      { header: "Compra Total", key: "buy", width: 15 },
-      { header: "Costo Unitario", key: "unit", width: 15 },
-      { header: "Costos Extra", key: "extra", width: 14 },
-      { header: "Capital en Stock", key: "cap", width: 16 },
-      { header: "Vendido Total", key: "sale", width: 15 },
-      { header: "Ganancia Neta", key: "profit", width: 15 },
-      { header: "ROI %", key: "roi", width: 10 },
-      { header: "Moneda", key: "cur", width: 10 },
-    ];
-    styleHeaderRow(wsInv, 1, "FF0284C7");
-
-    for (const it of data.resaleItems) {
-      const row = wsInv.addRow({
-        name: it.name,
-        status: RESALE_STATUS_LABELS[it.status] || it.status,
-        qty: it.quantity,
-        sold: it.soldQuantity,
-        rem: it.remainingQuantity,
-        source: it.source ?? "",
-        date: formatDateTime(it.purchaseDate),
-        buy: it.purchasePrice,
-        unit: it.unitCost,
-        extra: it.extraCostsTotal,
-        cap: it.remainingCapitalInStock,
-        sale: it.salePrice ?? "",
-        profit: it.netProfit ?? "",
-        roi: it.roiPercent !== null ? it.roiPercent / 100 : "",
-        cur: it.currency,
-      });
-      for (const col of ["buy", "unit", "extra", "cap", "sale", "profit"]) {
-        if (typeof row.getCell(col).value === "number") {
-          row.getCell(col).numFmt = "#,##0.00";
-        }
-      }
-      if (typeof row.getCell("roi").value === "number") {
-        row.getCell("roi").numFmt = "0.0%";
-      }
-    }
+    buildInventorySheets(wb, data.resaleItems, baseSubtitle, "Inventario y Ventas");
   }
 
   // SHEET 4: OBJETIVOS
   if (data.sections.goals && data.goals.length > 0) {
     const wsGoals = wb.addWorksheet("Objetivos");
-    wsGoals.columns = [
-      { header: "Objetivo", key: "name", width: 28 },
-      { header: "Estado", key: "status", width: 14 },
-      { header: "Ahorrado", key: "curr", width: 15 },
-      { header: "Meta Total", key: "target", width: 15 },
-      { header: "Falta", key: "rem", width: 15 },
-      { header: "Avance %", key: "pct", width: 12 },
-      { header: "Cuota Diaria", key: "day", width: 14 },
-      { header: "Cuota Mensual", key: "month", width: 15 },
-      { header: "Moneda", key: "cur", width: 10 },
-    ];
-    styleHeaderRow(wsGoals, 1, "FF7C3AED");
+    configurePrintLandscape(wsGoals);
 
-    for (const g of data.goals) {
-      const row = wsGoals.addRow({
-        name: g.name,
-        status: g.status,
-        curr: g.currentAmount,
-        target: g.targetAmount,
-        rem: g.remainingAmount,
-        pct: g.progressPercent / 100,
-        day: g.requiredPerDay,
-        month: g.requiredPerMonth,
-        cur: g.currency,
-      });
-      for (const col of ["curr", "target", "rem", "day", "month"]) {
-        row.getCell(col).numFmt = "#,##0.00";
+    const goalSpecs: ColumnSpec[] = [
+      { header: "Objetivo de Ahorro", align: "left", minWidth: 26, maxWidth: 36, wrap: true },
+      { header: "Estado", align: "center", minWidth: 14, maxWidth: 16 },
+      { header: "Ahorrado", align: "right", minWidth: 14, maxWidth: 18 },
+      { header: "Meta Total", align: "right", minWidth: 14, maxWidth: 18 },
+      { header: "Falta", align: "right", minWidth: 14, maxWidth: 18 },
+      { header: "Avance %", align: "right", minWidth: 12, maxWidth: 14 },
+      { header: "Cuota Diaria", align: "right", minWidth: 14, maxWidth: 17 },
+      { header: "Cuota Mensual", align: "right", minWidth: 15, maxWidth: 18 },
+      { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+    ];
+
+    const headerIdx = addSheetBanner(
+      wsGoals,
+      goalSpecs.length,
+      "Objetivos de Ahorro",
+      baseSubtitle,
+      "FF7C3AED",
+    );
+    writeTableHeader(wsGoals, headerIdx, goalSpecs, "FF7C3AED", true, true);
+
+    const firstRow = headerIdx + 1;
+    data.goals.forEach((g, idx) => {
+      const row = wsGoals.addRow([
+        g.name,
+        GOAL_STATUS_LABELS[g.status] || g.status,
+        g.currentAmount,
+        g.targetAmount,
+        g.remainingAmount,
+        g.progressPercent / 100,
+        g.requiredPerDay,
+        g.requiredPerMonth,
+        CURRENCY_SHORT[g.currency] || g.currency,
+      ]);
+      styleDataRow(row, idx, goalSpecs);
+      for (const colIdx of [3, 4, 5, 7, 8]) {
+        row.getCell(colIdx).numFmt = NUM_FMT_MONEY;
       }
-      row.getCell("pct").numFmt = "0.0%";
+      row.getCell(6).numFmt = NUM_FMT_PERCENT;
+      row.getCell(6).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: "FF7C3AED" },
+      };
+    });
+
+    const lastRow = wsGoals.rowCount;
+    const totRow = wsGoals.addRow([
+      `TOTAL OBJETIVOS (${data.goals.length})`,
+      "",
+      { formula: `SUM(C${firstRow}:C${lastRow})` },
+      { formula: `SUM(D${firstRow}:D${lastRow})` },
+      { formula: `SUM(E${firstRow}:E${lastRow})` },
+      "",
+      { formula: `SUM(G${firstRow}:G${lastRow})` },
+      { formula: `SUM(H${firstRow}:H${lastRow})` },
+      curLabel,
+    ]);
+    styleTotalRow(totRow, goalSpecs, "FFF5F3FF", "FF0F172A");
+    for (const colIdx of [3, 4, 5, 7, 8]) {
+      totRow.getCell(colIdx).numFmt = NUM_FMT_MONEY;
     }
+
+    autoFitColumns(wsGoals, goalSpecs, headerIdx, totRow.number);
+    addCreditFooter(wsGoals, goalSpecs.length);
   }
 
   // SHEET 5: DEUDAS
   if (data.sections.debts && data.debts.length > 0) {
     const wsDebts = wb.addWorksheet("Deudas");
-    wsDebts.columns = [
-      { header: "Persona", key: "person", width: 26 },
-      { header: "Tipo", key: "type", width: 14 },
-      { header: "Estado", key: "status", width: 14 },
-      { header: "Monto Total", key: "total", width: 15 },
-      { header: "Pagado / Cobrado", key: "paid", width: 16 },
-      { header: "Saldo Pendiente", key: "rem", width: 16 },
-      { header: "Moneda", key: "cur", width: 10 },
-      { header: "Notas", key: "notes", width: 30 },
-    ];
-    styleHeaderRow(wsDebts, 1, "FFD97706");
+    configurePrintLandscape(wsDebts);
 
-    for (const d of data.debts) {
-      const row = wsDebts.addRow({
-        person: d.personName,
-        type: d.type === "RECEIVABLE" ? "Me deben" : "Yo debo",
-        status: d.status === "PAID" ? "Saldada" : "Pendiente",
-        total: d.totalAmount,
-        paid: d.paidAmount,
-        rem: d.remainingAmount,
-        cur: d.currency,
-        notes: d.notes ?? "",
-      });
-      for (const col of ["total", "paid", "rem"]) {
-        row.getCell(col).numFmt = "#,##0.00";
+    const debtSpecs: ColumnSpec[] = [
+      { header: "Persona / Entidad", align: "left", minWidth: 24, maxWidth: 34 },
+      { header: "Tipo", align: "center", minWidth: 14, maxWidth: 16 },
+      { header: "Estado", align: "center", minWidth: 13, maxWidth: 15 },
+      { header: "Monto Total", align: "right", minWidth: 14, maxWidth: 18 },
+      { header: "Pagado / Cobrado", align: "right", minWidth: 16, maxWidth: 19 },
+      { header: "Saldo Pendiente", align: "right", minWidth: 16, maxWidth: 19 },
+      { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+      { header: "Notas", align: "left", minWidth: 20, maxWidth: 36, wrap: true },
+    ];
+
+    const headerIdx = addSheetBanner(
+      wsDebts,
+      debtSpecs.length,
+      "Control de Deudas (Me deben / Yo debo)",
+      baseSubtitle,
+      "FFD97706",
+    );
+    writeTableHeader(wsDebts, headerIdx, debtSpecs, "FFD97706", true, true);
+
+    const firstRow = headerIdx + 1;
+    data.debts.forEach((d, idx) => {
+      const row = wsDebts.addRow([
+        d.personName,
+        d.type === "RECEIVABLE" ? "Me deben" : "Yo debo",
+        d.status === "PAID" ? "Saldada" : "Pendiente",
+        d.totalAmount,
+        d.paidAmount,
+        d.remainingAmount,
+        CURRENCY_SHORT[d.currency] || d.currency,
+        d.notes?.trim() ? d.notes.trim() : "—",
+      ]);
+      styleDataRow(row, idx, debtSpecs);
+      for (const colIdx of [4, 5, 6]) {
+        row.getCell(colIdx).numFmt = NUM_FMT_MONEY;
       }
+      row.getCell(2).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: d.type === "RECEIVABLE" ? "FF059669" : "FFE11D48" },
+      };
+      row.getCell(6).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: { argb: d.remainingAmount > 0 ? "FFB45309" : "FF64748B" },
+      };
+    });
+
+    const lastRow = wsDebts.rowCount;
+    const totRow = wsDebts.addRow([
+      `TOTAL DEUDAS (${data.debts.length})`,
+      "",
+      "",
+      { formula: `SUM(D${firstRow}:D${lastRow})` },
+      { formula: `SUM(E${firstRow}:E${lastRow})` },
+      { formula: `SUM(F${firstRow}:F${lastRow})` },
+      curLabel,
+      "",
+    ]);
+    styleTotalRow(totRow, debtSpecs, "FFFFFBEB", "FF0F172A");
+    for (const colIdx of [4, 5, 6]) {
+      totRow.getCell(colIdx).numFmt = NUM_FMT_MONEY;
     }
+
+    autoFitColumns(wsDebts, debtSpecs, headerIdx, totRow.number);
+    addCreditFooter(wsDebts, debtSpecs.length);
   }
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -752,44 +1915,31 @@ export async function exportFullExcelReport(
 }
 
 // ============================================================================
-// 3. DEDICATED .XLSX EXPORTS FOR TRANSACTIONS & INVENTORY PAGES
+// 5. DEDICATED .XLSX EXPORTS FOR TRANSACTIONS & INVENTORY PAGES
 // ============================================================================
 
 export async function exportTransactionsExcel(
   items: TransactionItem[],
   periodSlug: string,
+  meta?: TransactionsExcelMeta,
 ): Promise<void> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
+  const now = new Date();
   wb.creator = "Finly — Jhunior Sonco";
+  wb.created = now;
 
-  const ws = wb.addWorksheet("Movimientos");
-  ws.columns = [
-    { header: "Fecha y Hora", key: "date", width: 20 },
-    { header: "Tipo", key: "type", width: 18 },
-    { header: "Ámbito", key: "scope", width: 14 },
-    { header: "Descripción", key: "desc", width: 34 },
-    { header: "Categoría", key: "cat", width: 18 },
-    { header: "Cuenta / Banco", key: "acc", width: 20 },
-    { header: "Monto", key: "amount", width: 15 },
-    { header: "Moneda", key: "cur", width: 10 },
-    { header: "Notas", key: "notes", width: 28 },
-  ];
-  styleHeaderRow(ws, 1, "FF059669");
+  const parts: string[] = [];
+  if (meta?.userName) parts.push(`Titular: ${meta.userName}`);
+  parts.push(`Período: ${meta?.periodLabel || periodSlug}`);
+  if (meta?.filterSummary) parts.push(`Filtros: ${meta.filterSummary}`);
+  parts.push(`Registros: ${items.length}`);
+  parts.push(`Generado: ${formatDateTime(now.toISOString())}`);
+  const subtitle = parts.join("  ·  ");
 
-  for (const tx of items) {
-    const row = ws.addRow({
-      date: formatDateTime(tx.date),
-      type: TX_TYPE_LABELS[tx.type] || tx.type,
-      scope: tx.scope,
-      desc: tx.description,
-      cat: tx.category?.name ?? "",
-      acc: tx.account.name,
-      amount: tx.amount,
-      cur: tx.currency,
-      notes: tx.notes ?? "",
-    });
-    row.getCell("amount").numFmt = "#,##0.00";
+  buildTransactionsSheet(wb, items, subtitle);
+  if (items.length > 0) {
+    buildTransactionsBreakdownSheet(wb, items, subtitle);
   }
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -798,134 +1948,33 @@ export async function exportTransactionsExcel(
   });
   triggerBlobDownload(
     blob,
-    `finly-movimientos-${periodSlug}-${todaySlug()}.xlsx`,
+    `finly-movimientos-${periodSlug}-${todaySlug(now)}.xlsx`,
   );
 }
 
 export async function exportInventoryExcel(
   items: ResaleItem[],
   currency: Currency,
+  userName?: string,
 ): Promise<void> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
+  const now = new Date();
   wb.creator = "Finly — Jhunior Sonco";
+  wb.created = now;
 
-  const wsInv = wb.addWorksheet("Inventario");
-  wsInv.columns = [
-    { header: "Producto", key: "name", width: 30 },
-    { header: "Estado", key: "status", width: 14 },
-    { header: "Cantidad", key: "qty", width: 10 },
-    { header: "Vendidos", key: "sold", width: 10 },
-    { header: "En Stock", key: "rem", width: 10 },
-    { header: "Origen", key: "source", width: 20 },
-    { header: "Fecha Compra", key: "date", width: 18 },
-    { header: "Compra Total", key: "buy", width: 15 },
-    { header: "Costo Unitario", key: "unit", width: 15 },
-    { header: "Costos Extra", key: "extra", width: 14 },
-    { header: "Capital en Stock", key: "cap", width: 16 },
-    { header: "Vendido Total", key: "sale", width: 15 },
-    { header: "Ganancia Neta", key: "profit", width: 15 },
-    { header: "ROI %", key: "roi", width: 10 },
-    { header: "Moneda", key: "cur", width: 10 },
-  ];
-  styleHeaderRow(wsInv, 1, "FF0284C7");
+  const curLabel = CURRENCY_SHORT[currency] || currency;
+  const parts: string[] = [];
+  if (userName) parts.push(`Titular: ${userName}`);
+  parts.push(`Moneda: ${curLabel}`);
+  parts.push(`Lotes: ${items.length}`);
+  parts.push(`Generado: ${formatDateTime(now.toISOString())}`);
 
-  const partialSalesRows: Array<{
-    product: string;
-    date: string;
-    qty: number;
-    salePrice: number;
-    unitSalePrice: number;
-    allocatedCost: number;
-    deliveryCost: number;
-    netProfit: number;
-    roi: number;
-    account: string;
-    buyer: string;
-    cur: string;
-  }> = [];
-
-  for (const it of items) {
-    const row = wsInv.addRow({
-      name: it.name,
-      status: RESALE_STATUS_LABELS[it.status] || it.status,
-      qty: it.quantity,
-      sold: it.soldQuantity,
-      rem: it.remainingQuantity,
-      source: it.source ?? "",
-      date: formatDateTime(it.purchaseDate),
-      buy: it.purchasePrice,
-      unit: it.unitCost,
-      extra: it.extraCostsTotal,
-      cap: it.remainingCapitalInStock,
-      sale: it.salePrice ?? "",
-      profit: it.netProfit ?? "",
-      roi: it.roiPercent !== null ? it.roiPercent / 100 : "",
-      cur: it.currency,
-    });
-    for (const col of ["buy", "unit", "extra", "cap", "sale", "profit"]) {
-      if (typeof row.getCell(col).value === "number") {
-        row.getCell(col).numFmt = "#,##0.00";
-      }
-    }
-    if (typeof row.getCell("roi").value === "number") {
-      row.getCell("roi").numFmt = "0.0%";
-    }
-
-    for (const s of it.sales ?? []) {
-      partialSalesRows.push({
-        product: it.name,
-        date: formatDateTime(s.saleDate),
-        qty: s.quantity,
-        salePrice: s.salePrice,
-        unitSalePrice: s.unitSalePrice,
-        allocatedCost: s.allocatedCost,
-        deliveryCost: s.deliveryCost,
-        netProfit: s.netProfit,
-        roi: s.roiPercent / 100,
-        account: s.saleAccount.name,
-        buyer: s.buyerName ?? "",
-        cur: s.currency,
-      });
-    }
-  }
-
-  if (partialSalesRows.length > 0) {
-    const wsSales = wb.addWorksheet("Ventas Detalladas");
-    wsSales.columns = [
-      { header: "Producto", key: "product", width: 30 },
-      { header: "Fecha Venta", key: "date", width: 18 },
-      { header: "Unidades", key: "qty", width: 10 },
-      { header: "Monto Venta", key: "salePrice", width: 15 },
-      { header: "Precio c/u", key: "unitSalePrice", width: 14 },
-      { header: "Costo Asignado", key: "allocatedCost", width: 15 },
-      { header: "Costo Envío", key: "deliveryCost", width: 14 },
-      { header: "Ganancia Neta", key: "netProfit", width: 15 },
-      { header: "ROI %", key: "roi", width: 10 },
-      { header: "Cuenta Cobro", key: "account", width: 18 },
-      { header: "Comprador", key: "buyer", width: 20 },
-      { header: "Moneda", key: "cur", width: 10 },
-    ];
-    styleHeaderRow(wsSales, 1, "FF059669");
-
-    for (const s of partialSalesRows) {
-      const row = wsSales.addRow(s);
-      for (const col of [
-        "salePrice",
-        "unitSalePrice",
-        "allocatedCost",
-        "deliveryCost",
-        "netProfit",
-      ]) {
-        row.getCell(col).numFmt = "#,##0.00";
-      }
-      row.getCell("roi").numFmt = "0.0%";
-    }
-  }
+  buildInventorySheets(wb, items, parts.join("  ·  "), "Inventario");
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
-  triggerBlobDownload(blob, `finly-inventario-${currency}-${todaySlug()}.xlsx`);
+  triggerBlobDownload(blob, `finly-inventario-${currency}-${todaySlug(now)}.xlsx`);
 }

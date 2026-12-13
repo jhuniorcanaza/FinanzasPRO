@@ -118,6 +118,7 @@ model UserProfile {
   id                  String           @id @db.Uuid
   email               String           @unique
   fullName            String?          @map("full_name")
+  nickname            String?
   avatarUrl           String?          @map("avatar_url")
   role                UserRole         @default(USER)
   plan                SubscriptionPlan @default(FREE)

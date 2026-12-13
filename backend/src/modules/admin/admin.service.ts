@@ -103,6 +103,12 @@ export class AdminService {
                   mode: 'insensitive',
                 },
               },
+              {
+                nickname: {
+                  contains: query.search.trim(),
+                  mode: 'insensitive',
+                },
+              },
             ],
           }
         : {}),
@@ -128,6 +134,8 @@ export class AdminService {
       id: u.id,
       email: u.email,
       fullName: u.fullName,
+      nickname: u.nickname,
+      avatarUrl: u.avatarUrl,
       role: u.role,
       plan: u.plan,
       defaultCurrency: u.defaultCurrency,

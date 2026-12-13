@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
+import { UserAvatar } from "@/components/profile/UserAvatar";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type {
@@ -348,12 +349,7 @@ export default function AdminPage() {
             {users.map((u) => {
               const isSelf = u.id === profile?.id;
               const isBusy = busyId === u.id;
-              const label = u.fullName || u.email.split("@")[0];
-              const initials = label
-                .split(" ")
-                .slice(0, 2)
-                .map((p) => p[0]?.toUpperCase() || "")
-                .join("");
+              const label = u.nickname || u.fullName || u.email.split("@")[0];
 
               return (
                 <div
@@ -363,15 +359,22 @@ export default function AdminPage() {
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-emerald-300">
-                      {initials || "U"}
-                    </div>
+                    <UserAvatar
+                      avatarUrl={u.avatarUrl}
+                      name={label}
+                      size="md"
+                    />
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate text-sm font-semibold text-white">
                           {label}
                         </p>
+                        {u.nickname && u.fullName && u.nickname !== u.fullName && (
+                          <span className="truncate text-[11px] text-slate-400">
+                            ({u.fullName})
+                          </span>
+                        )}
                         {isSelf && (
                           <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
                             Tú

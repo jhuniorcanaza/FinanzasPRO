@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Package,
+  Pencil,
   Plus,
   Settings,
   Share2,
@@ -28,6 +29,8 @@ import {
 } from "lucide-react";
 import { FinlyAiDrawer } from "@/components/ai/FinlyAiDrawer";
 import { FinlyLogo } from "@/components/brand/FinlyLogo";
+import { ProfileSettingsModal } from "@/components/profile/ProfileSettingsModal";
+import { UserAvatar } from "@/components/profile/UserAvatar";
 import { UserProfileContext } from "@/components/UserProfileContext";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { apiFetch, getBrowserTimeZone } from "@/lib/api";
@@ -36,7 +39,6 @@ import { createClient } from "@/lib/supabase/client";
 import type {
   AccountsResponse,
   CategoryItem,
-  Currency,
   ReminderItem,
   RemindersResponse,
   UserProfile,
@@ -82,12 +84,6 @@ export default function DashboardLayout({
   const [aiOpen, setAiOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shellToast, setShellToast] = useState<string | null>(null);
-
-  // Preferences form
-  const [savingPrefs, setSavingPrefs] = useState(false);
-  const [prefName, setPrefName] = useState("");
-  const [prefCurrency, setPrefCurrency] = useState<Currency>("BOB");
-  const [prefResale, setPrefResale] = useState(true);
 
   const notifiedIdsRef = useRef<Set<string>>(new Set());
 
@@ -155,9 +151,6 @@ export default function DashboardLayout({
     try {
       const res = await apiFetch<UserProfile>("/auth/me");
       setProfile(res);
-      setPrefName(res.fullName || "");
-      setPrefCurrency(res.defaultCurrency);
-      setPrefResale(res.resaleModuleEnabled);
 
       // Sync browser timezone automatically if different
       const localTz = getBrowserTimeZone();
@@ -280,27 +273,6 @@ export default function DashboardLayout({
     router.refresh();
   }
 
-  async function handleSavePreferences(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingPrefs(true);
-    try {
-      const updated = await apiFetch<UserProfile>("/auth/preferences", {
-        method: "PATCH",
-        body: JSON.stringify({
-          fullName: prefName.trim() || undefined,
-          defaultCurrency: prefCurrency,
-          resaleModuleEnabled: prefResale,
-          timezone: getBrowserTimeZone(),
-        }),
-      });
-      setProfile(updated);
-      setSettingsOpen(false);
-      showToast("Preferencias actualizadas.");
-    } finally {
-      setSavingPrefs(false);
-    }
-  }
-
   const visibleNav = BASE_NAV_ITEMS.filter((item) => {
     if (item.adminOnly && profile?.role !== "ADMIN") return false;
     if (item.freeOnly && profile?.plan === "PRO") return false;
@@ -310,12 +282,10 @@ export default function DashboardLayout({
   });
 
   const displayName =
-    profile?.fullName || profile?.email?.split("@")[0] || "Usuario";
-  const initials = displayName
-    .split(" ")
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
+    profile?.nickname ||
+    profile?.fullName ||
+    profile?.email?.split("@")[0] ||
+    "Usuario";
 
   const showFloatingAdd =
     pathname !== "/onboarding" &&
@@ -357,15 +327,32 @@ export default function DashboardLayout({
           </div>
 
           {profile && (
-            <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3">
+            <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 transition hover:border-emerald-500/35">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-bold text-emerald-300">
-                  {initials || "U"}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="group relative shrink-0 rounded-full focus:outline-none"
+                  title="Cambiar avatar o editar Mi Perfil"
+                >
+                  <UserAvatar
+                    avatarUrl={profile.avatarUrl}
+                    name={displayName}
+                    size="md"
+                  />
+                  <span className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-slate-800 text-slate-300 transition group-hover:bg-emerald-500 group-hover:text-slate-950">
+                    <Pencil className="h-2.5 w-2.5" />
+                  </span>
+                </button>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-white">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    className="block w-full truncate text-left text-xs font-semibold text-white hover:text-emerald-300"
+                    title="Editar Mi Perfil"
+                  >
                     {displayName}
-                  </p>
+                  </button>
                   <div className="mt-0.5 flex items-center gap-1.5">
                     <span className="text-xs font-bold text-emerald-400">
                       Balance:{" "}
@@ -438,7 +425,7 @@ export default function DashboardLayout({
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-400 transition hover:bg-slate-800 hover:text-white"
         >
           <Settings className="h-4 w-4" />
-          Ajustes y zona horaria
+          Mi Perfil y Ajustes
         </button>
 
         <button
@@ -579,6 +566,22 @@ export default function DashboardLayout({
                 )}
               </button>
 
+              {profile && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="rounded-full transition hover:opacity-90"
+                  title={`Mi Perfil (${displayName})`}
+                  aria-label="Abrir Mi Perfil"
+                >
+                  <UserAvatar
+                    avatarUrl={profile.avatarUrl}
+                    name={displayName}
+                    size="xs"
+                  />
+                </button>
+              )}
+
               {/* Notification Bell Popover */}
               {bellOpen && (
                 <div className="absolute top-12 right-0 z-40 w-80 rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl">
@@ -669,6 +672,7 @@ export default function DashboardLayout({
           accounts={accountsCache?.accounts ?? []}
           categories={categoriesCache}
           defaultCurrency={profile?.defaultCurrency || "BOB"}
+          userName={displayName}
           onClose={() => setAiOpen(false)}
           onActionSaved={(msg) => {
             showToast(msg);
@@ -691,104 +695,16 @@ export default function DashboardLayout({
           }}
         />
 
-        {/* Preferences Modal */}
-        {settingsOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-lg font-bold text-white">
-                  Ajustes de tu cuenta
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSavePreferences} className="space-y-4">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Nombre visible
-                  </label>
-                  <input
-                    type="text"
-                    value={prefName}
-                    onChange={(e) => setPrefName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
-                      Moneda principal
-                    </label>
-                    <select
-                      value={prefCurrency}
-                      onChange={(e) =>
-                        setPrefCurrency(e.target.value as Currency)
-                      }
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                    >
-                      <option value="BOB">Bolivianos (Bs)</option>
-                      <option value="USD">Dólares (USD)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
-                      Zona horaria
-                    </label>
-                    <input
-                      type="text"
-                      disabled
-                      value={getBrowserTimeZone()}
-                      className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-400"
-                    />
-                  </div>
-                </div>
-
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                  <input
-                    type="checkbox"
-                    checked={prefResale}
-                    onChange={(e) => setPrefResale(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-emerald-500"
-                  />
-                  <div>
-                    <span className="block text-sm font-medium text-white">
-                      Activar módulo de Inventario y Ventas
-                    </span>
-                    <span className="block text-xs text-slate-400">
-                      Desactívalo si solo deseas usar finanzas personales y
-                      metas.
-                    </span>
-                  </div>
-                </label>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(false)}
-                    className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingPrefs}
-                    className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-                  >
-                    {savingPrefs ? "Guardando..." : "Guardar"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+        {/* Mi Perfil & Avatar Settings Modal */}
+        <ProfileSettingsModal
+          open={settingsOpen}
+          profile={profile}
+          onClose={() => setSettingsOpen(false)}
+          onUpdated={(updated, msg) => {
+            setProfile(updated);
+            showToast(msg);
+          }}
+        />
       </div>
     </UserProfileContext.Provider>
   );

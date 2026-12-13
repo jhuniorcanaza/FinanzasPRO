@@ -35,6 +35,7 @@ interface FinlyAiDrawerProps {
   accounts: AccountItem[];
   categories: CategoryItem[];
   defaultCurrency?: Currency;
+  userName?: string;
   onClose: () => void;
   onActionSaved: (toastMessage: string) => void;
 }
@@ -100,6 +101,7 @@ export function FinlyAiDrawer({
   accounts,
   categories,
   defaultCurrency = "BOB",
+  userName,
   onClose,
   onActionSaved,
 }: FinlyAiDrawerProps) {
@@ -552,7 +554,8 @@ export function FinlyAiDrawer({
             <div className="space-y-4 pt-3">
               <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-slate-900/80 to-cyan-500/10 p-4">
                 <p className="text-sm font-semibold text-white">
-                  ¡Hola! Dime o escríbeme cualquier movimiento o duda financiera.
+                  ¡Hola{userName ? `, ${userName}` : ""}! Dime o escríbeme
+                  cualquier movimiento o duda financiera.
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-slate-300">
                   Puedo anotar gastos, ingresos, traspasos, deudas y recordatorios,

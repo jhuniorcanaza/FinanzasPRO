@@ -22,6 +22,7 @@ export interface UserProfile {
   id: string;
   email: string;
   fullName: string | null;
+  nickname: string | null;
   avatarUrl: string | null;
   role: UserRole;
   plan: SubscriptionPlan;
@@ -439,6 +440,8 @@ export interface AdminUserItem {
   id: string;
   email: string;
   fullName: string | null;
+  nickname?: string | null;
+  avatarUrl?: string | null;
   role: UserRole;
   plan: SubscriptionPlan;
   defaultCurrency: Currency;

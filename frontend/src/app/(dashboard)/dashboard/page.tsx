@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
+import { UserAvatar } from "@/components/profile/UserAvatar";
 import { AccountIcon } from "@/components/accounts/AccountIcon";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
@@ -104,6 +105,7 @@ export default function DashboardPage() {
   }
 
   const firstName =
+    profile?.nickname ||
     profile?.fullName?.split(" ")[0] ||
     profile?.email?.split("@")[0] ||
     "Bienvenido";
@@ -113,11 +115,18 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Hola, {firstName}</h1>
-          <p className="text-sm text-slate-400">
-            Resumen real de tus cuentas, ingresos y gastos de este mes.
-          </p>
+        <div className="flex items-center gap-3.5">
+          <UserAvatar
+            avatarUrl={profile?.avatarUrl}
+            name={firstName}
+            size="lg"
+          />
+          <div>
+            <h1 className="text-2xl font-bold text-white">Hola, {firstName}</h1>
+            <p className="text-sm text-slate-400">
+              Resumen real de tus cuentas, ingresos y gastos de este mes.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">

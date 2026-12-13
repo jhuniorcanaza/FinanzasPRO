@@ -61,15 +61,34 @@ export class AuthService {
     userId: string,
     data: {
       fullName?: string;
+      nickname?: string | null;
+      avatarUrl?: string | null;
       defaultCurrency?: Currency;
       resaleModuleEnabled?: boolean;
       timezone?: string;
     },
   ) {
+    const cleanFullName =
+      data.fullName !== undefined ? data.fullName.trim() : undefined;
+    const cleanNickname =
+      data.nickname !== undefined
+        ? data.nickname
+          ? data.nickname.trim()
+          : null
+        : undefined;
+    const cleanAvatar =
+      data.avatarUrl !== undefined
+        ? data.avatarUrl
+          ? data.avatarUrl.trim()
+          : null
+        : undefined;
+
     const updated = await this.prisma.userProfile.update({
       where: { id: userId },
       data: {
-        ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
+        ...(cleanFullName ? { fullName: cleanFullName } : {}),
+        ...(cleanNickname !== undefined ? { nickname: cleanNickname } : {}),
+        ...(cleanAvatar !== undefined ? { avatarUrl: cleanAvatar } : {}),
         ...(data.defaultCurrency !== undefined
           ? { defaultCurrency: data.defaultCurrency }
           : {}),

@@ -99,6 +99,15 @@ export class SupabaseAuthGuard implements CanActivate {
     }
 
     const supabaseUser = data.user;
+    const oauthAvatar =
+      (supabaseUser.user_metadata?.avatar_url as string | undefined) ||
+      (supabaseUser.user_metadata?.picture as string | undefined) ||
+      null;
+    const oauthFullName =
+      (supabaseUser.user_metadata?.full_name as string | undefined) ||
+      (supabaseUser.user_metadata?.name as string | undefined) ||
+      email.split('@')[0];
+
     let profile = await this.prisma.userProfile.findUnique({
       where: { id: supabaseUser.id },
     });
@@ -108,10 +117,19 @@ export class SupabaseAuthGuard implements CanActivate {
         data: {
           id: supabaseUser.id,
           email,
-          fullName:
-            (supabaseUser.user_metadata?.full_name as string | undefined) ||
-            email.split('@')[0],
+          fullName: oauthFullName,
+          avatarUrl: oauthAvatar,
         },
+      });
+    } else if (
+      !profile.avatarUrl &&
+      oauthAvatar &&
+      Math.abs(profile.updatedAt.getTime() - profile.createdAt.getTime()) < 5000
+    ) {
+      // Auto-fill Google photo on first sign-in if user hasn't customized their profile yet
+      profile = await this.prisma.userProfile.update({
+        where: { id: profile.id },
+        data: { avatarUrl: oauthAvatar },
       });
     }
 

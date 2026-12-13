@@ -373,7 +373,10 @@ export class AiService {
       defaultCurrency,
       now,
       snapshot: {
-        userName: user.profile.fullName || user.email.split('@')[0],
+        userName:
+          user.profile.nickname ||
+          user.profile.fullName ||
+          user.email.split('@')[0],
         defaultCurrency,
         timezone: tz,
         localNow: localNowStr,

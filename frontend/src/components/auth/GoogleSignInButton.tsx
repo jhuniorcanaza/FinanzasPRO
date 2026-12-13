@@ -17,6 +17,27 @@ export function GoogleSignInButton({
   async function handleGoogleLogin() {
     setLoading(true);
     try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+      // Verifica primero si Google OAuth ya está encendido en Supabase para no mostrar JSON crudo
+      if (supabaseUrl && anonKey) {
+        const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+          headers: { apikey: anonKey },
+        }).catch(() => null);
+
+        if (settingsRes?.ok) {
+          const settings = await settingsRes.json().catch(() => null);
+          if (settings?.external && settings.external.google === false) {
+            onError?.(
+              "El acceso con Google aún no está encendido en tu Supabase. Actívalo en Authentication → Providers → Google (ver docs/GUIA_GOOGLE_AUTH.md) o entra con tu correo.",
+            );
+            setLoading(false);
+            return;
+          }
+        }
+      }
+
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -29,10 +50,7 @@ export function GoogleSignInButton({
         },
       });
       if (error) {
-        const msg = error.message.toLowerCase().includes("provider is not enabled")
-          ? "El acceso con Google aún no está activado en Supabase. Sigue la guía en docs/GUIA_GOOGLE_AUTH.md o ingresa con tu correo."
-          : error.message;
-        onError?.(msg);
+        onError?.(error.message);
         setLoading(false);
       }
     } catch (err) {

@@ -16,7 +16,7 @@ export default function UpgradePage() {
   const { profile } = useUserProfile();
   const isPro = profile?.plan === "PRO";
   const whatsappPhone = (
-    process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || ""
+    process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "59157783514"
   ).replace(/\D/g, "");
 
   const whatsappMessage = encodeURIComponent(

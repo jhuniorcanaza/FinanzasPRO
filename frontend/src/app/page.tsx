@@ -10,8 +10,8 @@ import {
   Smartphone,
   Target,
   TrendingUp,
-  Wallet,
 } from "lucide-react";
+import { FinlyLogo } from "@/components/brand/FinlyLogo";
 
 const FEATURES = [
   {
@@ -51,11 +51,8 @@ export default function HomePage() {
     <div className="min-h-screen bg-[#0b0f17] text-white">
       {/* Top Navbar */}
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-        <Link href="/" className="flex items-center gap-2 text-lg font-bold">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <Wallet className="h-5 w-5" />
-          </span>
-          Finanzas<span className="text-emerald-400">Pro</span>
+        <Link href="/" className="transition hover:opacity-90">
+          <FinlyLogo size="md" />
         </Link>
 
         <div className="flex items-center gap-3">
@@ -169,7 +166,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} FinanzasPro · Control Financiero e
+        © {new Date().getFullYear()} Finly · Control Financiero e
         Inventario
       </footer>
     </div>

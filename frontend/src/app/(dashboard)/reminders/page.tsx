@@ -93,9 +93,9 @@ export default function RemindersPage() {
     const result = await Notification.requestPermission();
     setPermission(result);
     if (result === "granted") {
-      new Notification("¡Notificaciones activadas en FinanzasPro!", {
+      new Notification("¡Notificaciones activadas en Finly!", {
         body: "Ahora te avisaremos cuando llegue la hora de tus recordatorios.",
-        icon: "/icon.svg",
+        icon: "/icon-192.png",
       });
       showToast("¡Notificaciones activadas correctamente!");
     } else {
@@ -106,9 +106,9 @@ export default function RemindersPage() {
   function sendTestNotification() {
     if (typeof window === "undefined" || !("Notification" in window)) return;
     if (Notification.permission === "granted") {
-      new Notification("FinanzasPro — Prueba de recordatorio", {
+      new Notification("Finly — Prueba de recordatorio", {
         body: "No olvides anotar tus pasajes, compras o ventas de hoy.",
-        icon: "/icon.svg",
+        icon: "/icon-192.png",
       });
     }
   }

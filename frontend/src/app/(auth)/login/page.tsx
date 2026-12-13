@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { Eye, EyeOff, Lock, Mail, Wallet } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { FinlyLogo } from "@/components/brand/FinlyLogo";
 import { translateAuthError } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 
@@ -46,13 +47,14 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-8 shadow-2xl shadow-black/40">
-        <Link href="/" className="mb-6 flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <Wallet className="h-5 w-5" />
-          </div>
+        <Link href="/" className="mb-6 flex items-center gap-3 transition hover:opacity-90">
+          <FinlyLogo size="lg" showText={false} />
           <div>
-            <p className="text-base font-bold text-white">
-              Finanzas<span className="text-emerald-400">Pro</span>
+            <p className="text-lg font-bold tracking-tight text-white">
+              Fin
+              <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
+                ly
+              </span>
             </p>
             <p className="text-xs text-slate-400">
               Control de cuentas, gastos e inventario

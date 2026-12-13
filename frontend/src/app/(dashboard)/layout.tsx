@@ -25,6 +25,7 @@ import {
   Target,
   X,
 } from "lucide-react";
+import { FinlyLogo } from "@/components/brand/FinlyLogo";
 import { UserProfileContext } from "@/components/UserProfileContext";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { apiFetch, getBrowserTimeZone } from "@/lib/api";
@@ -124,9 +125,9 @@ export default function DashboardLayout({
       if (notifiedIdsRef.current.has(r.id)) continue;
       notifiedIdsRef.current.add(r.id);
       try {
-        new Notification(`FinanzasPro: ${r.title}`, {
+        new Notification(`Finly: ${r.title}`, {
           body: r.notes || "Tienes un recordatorio financiero pendiente.",
-          icon: "/icon.svg",
+          icon: "/icon-192.png",
         });
       } catch {}
     }
@@ -238,7 +239,7 @@ export default function DashboardLayout({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: "FinanzasPro",
+          title: "Finly",
           text: "Organiza tus cuentas, gastos, inventario y objetivos de ahorro en un solo lugar.",
           url: shareUrl,
         });
@@ -312,9 +313,9 @@ export default function DashboardLayout({
           <div className="mb-3 flex items-center justify-between px-1">
             <Link
               href="/dashboard"
-              className="text-lg font-bold tracking-tight text-white"
+              className="transition hover:opacity-90"
             >
-              Finanzas<span className="text-emerald-400">Pro</span>
+              <FinlyLogo size="sm" />
             </Link>
             <div className="flex items-center gap-1.5">
               {profile && (
@@ -502,9 +503,9 @@ export default function DashboardLayout({
               </button>
               <Link
                 href="/dashboard"
-                className="text-base font-bold text-white md:hidden"
+                className="md:hidden"
               >
-                Finanzas<span className="text-emerald-400">Pro</span>
+                <FinlyLogo size="sm" />
               </Link>
               <p className="hidden text-xs text-slate-400 md:block">
                 Hora local:{" "}

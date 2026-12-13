@@ -1,6 +1,6 @@
 {
-  "name": "FinanzasPro — Control Financiero e Inventario",
-  "short_name": "FinanzasPro",
+  "name": "Finly — Control Financiero e Inventario",
+  "short_name": "Finly",
   "description": "Gestiona tus bancos, ingresos, egresos, inventario de ventas, objetivos de ahorro y límite de gasto diario.",
   "start_url": "/dashboard",
   "display": "standalone",
@@ -9,10 +9,22 @@
   "orientation": "portrait-primary",
   "icons": [
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

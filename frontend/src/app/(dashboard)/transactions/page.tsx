@@ -206,7 +206,7 @@ export default function TransactionsPage() {
             onClick={() => {
               if (!txRes) return;
               downloadCsv(
-                `finanzaspro-movimientos-${period}.csv`,
+                `finly-movimientos-${period}.csv`,
                 ["Fecha", "Tipo", "Ámbito", "Descripción", "Categoría", "Cuenta", "Monto", "Moneda", "Notas"],
                 txRes.items.map((t) => [
                   formatDateTime(t.date),

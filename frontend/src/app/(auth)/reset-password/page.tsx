@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, Lock, Wallet } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
+import { FinlyLogo } from "@/components/brand/FinlyLogo";
 import { translateAuthError } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 
@@ -58,17 +59,18 @@ export default function ResetPasswordPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-8 shadow-2xl shadow-black/40">
-        <div className="mb-6 flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <Wallet className="h-5 w-5" />
-          </div>
+        <Link href="/" className="mb-6 flex items-center gap-3 transition hover:opacity-90">
+          <FinlyLogo size="lg" showText={false} />
           <div>
-            <p className="text-base font-bold text-white">
-              Finanzas<span className="text-emerald-400">Pro</span>
+            <p className="text-lg font-bold tracking-tight text-white">
+              Fin
+              <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
+                ly
+              </span>
             </p>
             <p className="text-xs text-slate-400">Nueva contraseña</p>
           </div>
-        </div>
+        </Link>
 
         <h1 className="text-2xl font-bold text-white">
           Crear nueva contraseña

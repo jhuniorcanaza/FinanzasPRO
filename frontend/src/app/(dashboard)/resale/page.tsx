@@ -184,7 +184,7 @@ export default function ResalePage() {
             onClick={() => {
               if (!resaleRes) return;
               downloadCsv(
-                `finanzaspro-inventario-${currency}.csv`,
+                `finly-inventario-${currency}.csv`,
                 ["Producto", "Estado", "Origen", "Fecha Compra", "Compra", "Costos Extra", "Inversión Total", "Precio Venta", "Ganancia Neta", "ROI %", "Moneda"],
                 resaleRes.items.map((it) => [
                   it.name,

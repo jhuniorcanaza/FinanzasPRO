@@ -24,9 +24,9 @@ async function bootstrap() {
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Finanzas & Reventa API')
+    .setTitle('Finly API')
     .setDescription(
-      'API modular para gestión de cuentas, ingresos/egresos, inventario de reventa, objetivos de ahorro y administración SaaS.',
+      'API modular de Finly para gestión de cuentas, ingresos/egresos, inventario y ventas, objetivos de ahorro, recordatorios, deudas y administración SaaS.',
     )
     .setVersion('0.1.0')
     .addBearerAuth()

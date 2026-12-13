@@ -1,4 +1,4 @@
-# FinanzasPro — Plataforma SaaS de Finanzas Personales e Inventario
+# Finly — Plataforma SaaS de Finanzas Personales e Inventario
 
 Plataforma web multi-usuario instalable como **PWA** en celular y escritorio para controlar **cuentas bancarias y efectivo**, **ingresos y egresos**, **inventario y ganancias de ventas**, **objetivos de ahorro con límite de gasto diario**, **deudas**, **recordatorios** y **administración SaaS**.
 

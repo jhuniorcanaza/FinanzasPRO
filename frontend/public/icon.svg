@@ -1,6 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0b0f17"/>
-  <rect x="44" y="44" width="424" height="424" rx="88" fill="#121826" stroke="#10b981" stroke-width="14"/>
-  <path d="M136 192c0-26.5 21.5-48 48-48h164c15.5 0 28 12.5 28 28v24H184c-11 0-20 9-20 20s9 20 20 20h180c15.5 0 28 12.5 28 28v84c0 26.5-21.5 48-48 48H184c-26.5 0-48-21.5-48-48V192z" fill="#10b981"/>
-  <circle cx="328" cy="296" r="22" fill="#0b0f17"/>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b2330" />
+      <stop offset="100%" stop-color="#0b0f17" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.2" />
+    </linearGradient>
+    <linearGradient id="ribbonTop" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="55%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <linearGradient id="ribbonShadow" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#0e7490" />
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bg)" stroke="url(#rim)" stroke-width="8" />
+  <!-- Upper ascending ribbon of F -->
+  <path d="M136 322 V236 C136 168 178 134 244 114 L380 74 C378 136 346 174 282 194 L218 214 C194 222 180 242 180 268 V322 Z" fill="url(#ribbonShadow)" opacity="0.8" />
+  <path d="M136 296 V228 C136 166 178 130 244 110 L380 70 C372 122 340 156 278 176 L216 196 C172 210 144 244 136 296 Z" fill="url(#ribbonTop)" />
+  <!-- Lower ascending ribbon of F -->
+  <path d="M136 436 V354 C136 294 176 260 238 240 L348 206 C346 264 316 298 258 318 L218 332 C214 392 186 430 136 436 Z" fill="url(#ribbonShadow)" opacity="0.85" />
+  <path d="M136 432 V346 C136 290 176 254 238 234 L348 200 C340 248 310 280 254 298 L206 314 C166 328 144 366 136 432 Z" fill="url(#ribbonTop)" />
 </svg>

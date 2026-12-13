@@ -20,7 +20,7 @@ export default function UpgradePage() {
   ).replace(/\D/g, "");
 
   const whatsappMessage = encodeURIComponent(
-    `Hola, uso FinanzasPro (${profile?.email || ""}) y quiero consultar sobre soporte o el Plan PRO.`,
+    `Hola, uso Finly (${profile?.email || ""}) y quiero consultar sobre soporte o el Plan PRO.`,
   );
   const whatsappUrl = whatsappPhone
     ? `https://wa.me/${whatsappPhone}?text=${whatsappMessage}`
@@ -79,7 +79,7 @@ export default function UpgradePage() {
         <div className="flex items-center gap-2.5">
           <Smartphone className="h-5 w-5 text-emerald-400" />
           <h2 className="text-base font-bold text-white">
-            Instala FinanzasPro como App en tu celular (PWA)
+            Instala Finly como App en tu celular (PWA)
           </h2>
         </div>
         <div className="mt-3 grid gap-4 text-xs text-slate-300 sm:grid-cols-2">

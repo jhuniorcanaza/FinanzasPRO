@@ -12,8 +12,8 @@ import {
   Package,
   Plus,
   Trash2,
-  Wallet,
 } from "lucide-react";
+import { FinlyLogo } from "@/components/brand/FinlyLogo";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getBrowserTimeZone } from "@/lib/api";
 import { BOLIVIA_ACCOUNT_PRESETS } from "@/lib/format";
@@ -183,12 +183,12 @@ export default function OnboardingPage() {
         {/* STEP 1: Currency & Timezone */}
         {step === 1 && (
           <div className="space-y-6 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-              <Wallet className="h-7 w-7" />
+            <div className="mx-auto flex justify-center">
+              <FinlyLogo size="xl" showText={false} />
             </div>
             <div>
               <h1 className="text-2xl font-bold text-white">
-                ¡Bienvenido a FinanzasPro!
+                ¡Bienvenido a Finly!
               </h1>
               <p className="mt-1 text-sm text-slate-400">
                 Elige tu moneda principal para configurar tu panel en 20

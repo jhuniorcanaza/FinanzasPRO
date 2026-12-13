@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { FinlyAiDrawer } from "@/components/ai/FinlyAiDrawer";
 import { FinlyLogo } from "@/components/brand/FinlyLogo";
+import { ThemeToggleButton } from "@/components/ThemeProvider";
 import { ProfileSettingsModal } from "@/components/profile/ProfileSettingsModal";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { UserProfileContext } from "@/components/UserProfileContext";
@@ -524,7 +525,7 @@ export default function DashboardLayout({
                 <button
                   type="button"
                   onClick={openAiAssistant}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400 hover:from-emerald-500/25 hover:to-cyan-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-500 hover:from-emerald-500/25 hover:to-cyan-500/25"
                   title="Abrir Finly IA (Voz y Texto)"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -532,10 +533,12 @@ export default function DashboardLayout({
                 </button>
               )}
 
+              <ThemeToggleButton />
+
               <button
                 type="button"
                 onClick={togglePrivacyMode}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
                   privacyMode
                     ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
                     : "border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
@@ -648,7 +651,7 @@ export default function DashboardLayout({
             <button
               type="button"
               onClick={openAiAssistant}
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/50 bg-gradient-to-br from-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:scale-105 active:scale-95"
+              className="preserve-white flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/30 transition hover:scale-105 active:scale-95"
               title="Finly IA — Habla o escribe tus gastos y consultas"
               aria-label="Abrir Finly IA"
             >
@@ -657,7 +660,7 @@ export default function DashboardLayout({
             <button
               type="button"
               onClick={openQuickTransaction}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-xl shadow-amber-500/25 transition hover:scale-105 hover:bg-amber-300 active:scale-95"
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400 text-slate-950 shadow-xl shadow-amber-500/30 transition hover:scale-105 hover:bg-amber-300 active:scale-95"
               title="Registrar gasto o ingreso rápido"
               aria-label="Registrar gasto o ingreso rápido"
             >

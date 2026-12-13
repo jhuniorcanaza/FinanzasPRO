@@ -68,12 +68,14 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                   </Pie>
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#0f172a",
-                      borderColor: "#334155",
-                      borderRadius: "10px",
+                      backgroundColor: "var(--chart-tooltip-bg)",
+                      borderColor: "var(--chart-tooltip-border)",
+                      borderRadius: "12px",
                       fontSize: "12px",
-                      color: "#fff",
+                      color: "var(--chart-tooltip-text)",
+                      boxShadow: "0 10px 25px -8px rgba(15,23,42,0.18)",
                     }}
+                    itemStyle={{ color: "var(--chart-tooltip-text)" }}
                     formatter={(val) => formatMoney(Number(val), currency)}
                   />
                 </PieChart>
@@ -147,12 +149,14 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#0f172a",
-                      borderColor: "#334155",
-                      borderRadius: "10px",
+                      backgroundColor: "var(--chart-tooltip-bg)",
+                      borderColor: "var(--chart-tooltip-border)",
+                      borderRadius: "12px",
                       fontSize: "12px",
-                      color: "#fff",
+                      color: "var(--chart-tooltip-text)",
+                      boxShadow: "0 10px 25px -8px rgba(15,23,42,0.18)",
                     }}
+                    itemStyle={{ color: "var(--chart-tooltip-text)" }}
                     formatter={(val) => formatMoney(Number(val), currency)}
                   />
                   <Bar

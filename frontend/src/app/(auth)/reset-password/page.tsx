@@ -62,11 +62,8 @@ export default function ResetPasswordPage() {
         <Link href="/" className="mb-6 flex items-center gap-3 transition hover:opacity-90">
           <FinlyLogo size="lg" showText={false} />
           <div>
-            <p className="text-lg font-bold tracking-tight text-white">
-              Fin
-              <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-                ly
-              </span>
+            <p className="text-lg font-extrabold tracking-tight text-white">
+              Fin<span className="finly-wordmark-accent">ly</span>
             </p>
             <p className="text-xs text-slate-400">Nueva contraseña</p>
           </div>

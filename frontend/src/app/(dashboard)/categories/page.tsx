@@ -147,7 +147,7 @@ export default function CategoriesPage() {
               className="group flex flex-col items-center rounded-2xl border border-slate-800 bg-[#121826] p-5 text-center transition hover:-translate-y-0.5 hover:border-slate-600"
             >
               <div
-                className="flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg transition group-hover:scale-105"
+                className="preserve-white flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg transition group-hover:scale-105"
                 style={{
                   backgroundColor: cat.color,
                   boxShadow: `0 8px 24px -6px ${cat.color}66`,

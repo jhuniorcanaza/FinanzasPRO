@@ -1,13 +1,341 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   FINLY DESIGN SYSTEM — PURE LIGHT (DEFAULT) & OBSIDIAN DARK
+   ========================================================================== */
+
 :root {
+  --bg-page: #f6f8fb;
+  --bg-card: #ffffff;
+  --bg-inset: #f8fafc;
+  --border-card: #e2e8f0;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #e2e8f0;
+  --chart-tooltip-text: #0f172a;
+  --shadow-card:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px -12px rgba(15, 23, 42, 0.08);
+  --shadow-modal: 0 24px 60px -16px rgba(15, 23, 42, 0.22);
+}
+
+html[data-theme="dark"] {
   --bg-page: #0b0f17;
   --bg-card: #121826;
+  --bg-inset: #0a0f1a;
+  --border-card: #1e293b;
   --text-main: #f3f4f6;
+  --text-muted: #94a3b8;
+  --chart-tooltip-bg: #0f172a;
+  --chart-tooltip-border: #334155;
+  --chart-tooltip-text: #f8fafc;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-modal: 0 24px 60px -16px rgba(0, 0, 0, 0.65);
 }
 
 body {
   background-color: var(--bg-page);
   color: var(--text-main);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-jakarta), system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Crisp aligned numbers on every financial figure */
+.tabular-nums,
+input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Remove ugly native browser increment/decrement spinner arrows globally */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Smooth focus ring across all form controls */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+/* Refined thin scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+/* ==========================================================================
+   FINLY PURE LIGHT THEME (Clean White Fintech Aesthetic — Apple / Stripe)
+   ========================================================================== */
+
+html[data-theme="light"] body {
+  background-color: #f6f8fb;
+  background-image: radial-gradient(
+    ellipse 85% 45% at 50% -12%,
+    rgba(16, 185, 129, 0.085),
+    transparent 65%
+  );
+  background-attachment: fixed;
+  color: #0f172a;
+}
+
+/* Page & shell backgrounds */
+html[data-theme="light"] .bg-\[\#0b0f17\] {
+  background-color: #f6f8fb !important;
+}
+html[data-theme="light"] .bg-\[\#0b0f17\]\/90 {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+}
+html[data-theme="light"] .bg-\[\#0f1522\],
+html[data-theme="light"] .bg-\[\#0d1320\],
+html[data-theme="light"] .bg-\[\#0b101b\] {
+  background-color: #ffffff !important;
+}
+
+/* Elevated white cards & modals */
+html[data-theme="light"] .bg-\[\#121826\],
+html[data-theme="light"] .bg-\[\#101829\],
+html[data-theme="light"] .bg-\[\#141c2c\] {
+  background-color: #ffffff !important;
+  box-shadow: var(--shadow-card);
+}
+html[data-theme="light"] .bg-\[\#121826\]\/70,
+html[data-theme="light"] .bg-\[\#121826\]\/50 {
+  background-color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Modal backdrops softer & cleaner on light mode */
+html[data-theme="light"] .bg-black\/70,
+html[data-theme="light"] .bg-black\/75,
+html[data-theme="light"] .bg-black\/65 {
+  background-color: rgba(15, 23, 42, 0.42) !important;
+}
+/* Keep photo corner badges dark & readable */
+html[data-theme="light"] span.bg-black\/70,
+html[data-theme="light"] span.bg-black\/75,
+html[data-theme="light"] button.bg-black\/75 {
+  background-color: rgba(15, 23, 42, 0.78) !important;
+}
+
+/* Inputs, selects & inset containers */
+html[data-theme="light"] input.bg-slate-950,
+html[data-theme="light"] select.bg-slate-950,
+html[data-theme="light"] textarea.bg-slate-950,
+html[data-theme="light"] input.bg-slate-900,
+html[data-theme="light"] select.bg-slate-900 {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+html[data-theme="light"] input:disabled.bg-slate-900 {
+  background-color: #f1f5f9 !important;
+  color: #64748b !important;
+}
+
+html[data-theme="light"] .bg-slate-950:not(input):not(select):not(textarea),
+html[data-theme="light"] .bg-slate-950\/80,
+html[data-theme="light"] .bg-slate-950\/70,
+html[data-theme="light"] .bg-slate-950\/65,
+html[data-theme="light"] .bg-slate-950\/60,
+html[data-theme="light"] .bg-slate-950\/50,
+html[data-theme="light"] .bg-slate-950\/40 {
+  background-color: #f8fafc !important;
+}
+
+html[data-theme="light"] .bg-slate-900:not(input):not(select):not(textarea),
+html[data-theme="light"] .bg-slate-900\/80,
+html[data-theme="light"] .bg-slate-900\/60 {
+  background-color: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .bg-slate-800,
+html[data-theme="light"] .bg-slate-800\/80,
+html[data-theme="light"] .bg-slate-800\/60 {
+  background-color: #eef2f6 !important;
+}
+
+html[data-theme="light"] .bg-slate-700 {
+  background-color: #e2e8f0 !important;
+}
+
+/* Hover states on soft buttons/nav items */
+html[data-theme="light"] .hover\:bg-slate-800:hover,
+html[data-theme="light"] .hover\:bg-slate-800\/60:hover,
+html[data-theme="light"] .hover\:bg-slate-900:hover {
+  background-color: #f1f5f9 !important;
+}
+html[data-theme="light"] .hover\:bg-slate-700:hover {
+  background-color: #e2e8f0 !important;
+}
+
+/* Clean hairline borders */
+html[data-theme="light"] .border-slate-900,
+html[data-theme="light"] .border-slate-800,
+html[data-theme="light"] .border-slate-800\/90,
+html[data-theme="light"] .border-slate-800\/80,
+html[data-theme="light"] .border-slate-800\/70 {
+  border-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .border-slate-700,
+html[data-theme="light"] .border-slate-600 {
+  border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] .border-slate-500,
+html[data-theme="light"] .hover\:border-slate-700:hover,
+html[data-theme="light"] .hover\:border-slate-600:hover,
+html[data-theme="light"] .hover\:border-slate-500:hover {
+  border-color: #94a3b8 !important;
+}
+html[data-theme="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #eef2f6 !important;
+}
+
+/* Primary ink typography (protecting solid colored buttons, badges & category circles) */
+html[data-theme="light"]
+  .text-white:not(.preserve-white):not(.bg-rose-500):not(.bg-rose-600):not(
+    .bg-emerald-600
+  ):not(.bg-black\/75):not(.bg-black\/70):not([style*="background-color"]) {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .preserve-white,
+html[data-theme="light"] .preserve-white *,
+html[data-theme="light"] .bg-gradient-to-br .text-white {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .text-slate-100,
+html[data-theme="light"] .text-slate-200:not(.bg-black\/70):not(.bg-black\/75) {
+  color: #1e293b !important;
+}
+html[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+html[data-theme="light"] .text-slate-400,
+html[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .text-slate-600 {
+  color: #94a3b8 !important;
+}
+html[data-theme="light"] .hover\:text-white:hover:not(.bg-rose-500):not(.preserve-white) {
+  color: #0f172a !important;
+}
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Executive banking emerald CTA buttons on white background */
+html[data-theme="light"] .bg-emerald-500 {
+  background-color: #059669 !important;
+}
+html[data-theme="light"] .bg-emerald-500:hover,
+html[data-theme="light"] .hover\:bg-emerald-400:hover {
+  background-color: #047857 !important;
+}
+html[data-theme="light"] .bg-emerald-500.text-slate-950,
+html[data-theme="light"] .bg-emerald-500 .text-slate-950 {
+  color: #ffffff !important;
+}
+
+/* Vibrant calibrated accent text colors for AAA legibility on white */
+html[data-theme="light"] .text-emerald-400,
+html[data-theme="light"] .text-emerald-300 {
+  color: #059669 !important;
+}
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-200\/90 {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-rose-400,
+html[data-theme="light"] .text-rose-300 {
+  color: #e11d48 !important;
+}
+html[data-theme="light"] .text-rose-200 {
+  color: #be123c !important;
+}
+html[data-theme="light"] .text-amber-400,
+html[data-theme="light"] .text-amber-300 {
+  color: #d97706 !important;
+}
+html[data-theme="light"] .text-amber-200 {
+  color: #b45309 !important;
+}
+html[data-theme="light"] .text-sky-400,
+html[data-theme="light"] .text-sky-300 {
+  color: #0284c7 !important;
+}
+html[data-theme="light"] .text-sky-200 {
+  color: #0369a1 !important;
+}
+html[data-theme="light"] .text-cyan-300:not(.bg-black\/75) {
+  color: #0891b2 !important;
+}
+html[data-theme="light"] .text-violet-400,
+html[data-theme="light"] .text-violet-300 {
+  color: #7c3aed !important;
+}
+
+/* Soft tinted alert/badge backgrounds calibrated for light mode */
+html[data-theme="light"] .bg-emerald-500\/10,
+html[data-theme="light"] .bg-emerald-500\/15 {
+  background-color: rgba(16, 185, 129, 0.1) !important;
+}
+html[data-theme="light"] .bg-rose-500\/10,
+html[data-theme="light"] .bg-rose-500\/15 {
+  background-color: rgba(244, 63, 94, 0.09) !important;
+}
+html[data-theme="light"] .bg-amber-500\/10,
+html[data-theme="light"] .bg-amber-500\/15 {
+  background-color: rgba(245, 158, 11, 0.11) !important;
+}
+html[data-theme="light"] .bg-sky-500\/10,
+html[data-theme="light"] .bg-sky-500\/15 {
+  background-color: rgba(14, 165, 233, 0.1) !important;
+}
+html[data-theme="light"] .bg-violet-500\/15,
+html[data-theme="light"] .bg-violet-500\/20 {
+  background-color: rgba(139, 92, 246, 0.1) !important;
+}
+
+/* Gradient banner softening on light mode */
+html[data-theme="light"] .via-\[\#121826\] {
+  --tw-gradient-via: #ffffff !important;
+}
+html[data-theme="light"] .via-slate-900\/80 {
+  --tw-gradient-via: #f8fafc !important;
+}
+html[data-theme="light"] .shadow-black\/40 {
+  --tw-shadow-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+/* Finly gradient brand wordmark calibrated per theme */
+.finly-wordmark-accent {
+  background-image: linear-gradient(to right, #059669, #0891b2);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-theme="dark"] .finly-wordmark-accent {
+  background-image: linear-gradient(to right, #34d399, #22d3ee);
 }

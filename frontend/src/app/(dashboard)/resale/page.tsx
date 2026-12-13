@@ -466,7 +466,7 @@ export default function ResalePage() {
                       {badge.label}
                     </span>
                     {isMultiUnit && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-black/75 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300 backdrop-blur-xs">
+                      <span className="preserve-white inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-black/75 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300 backdrop-blur-xs">
                         <Layers className="h-3 w-3" />
                         {isSold
                           ? `${item.quantity}/${item.quantity} vendidas`
@@ -475,7 +475,7 @@ export default function ResalePage() {
                     )}
                   </div>
 
-                  <span className="absolute top-3 right-3 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
+                  <span className="preserve-white absolute top-3 right-3 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
                     {item.daysInStock} {item.daysInStock === 1 ? "día" : "días"}
                   </span>
                 </div>

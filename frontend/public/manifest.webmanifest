@@ -4,8 +4,8 @@
   "description": "Gestiona tus bancos, ingresos, egresos, inventario de ventas, objetivos de ahorro y límite de gasto diario.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#0b0f17",
-  "theme_color": "#0b0f17",
+  "background_color": "#f6f8fb",
+  "theme_color": "#059669",
   "orientation": "portrait-primary",
   "icons": [
     {

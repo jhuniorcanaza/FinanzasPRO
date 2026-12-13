@@ -1,10 +1,19 @@
 import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
+
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Finly — Control Financiero e Inventario",
   description:
-    "Plataforma moderna para gestionar tus bancos, ingresos, egresos, inventario de ventas y objetivos de ahorro.",
+    "Plataforma moderna para gestionar tus bancos, ingresos, egresos, inventario de ventas, Finly IA y objetivos de ahorro.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -17,15 +26,28 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Finly",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0f17",
+  themeColor: "#f6f8fb",
   width: "device-width",
   initialScale: 1,
 };
+
+const THEME_INIT_SCRIPT = `
+(function(){
+  try {
+    var saved = localStorage.getItem('finly_theme');
+    var theme = saved === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  } catch (e) {
+    document.documentElement.dataset.theme = 'light';
+  }
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -33,8 +55,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es">
-      <body className="min-h-screen antialiased">{children}</body>
+    <html
+      lang="es"
+      data-theme="light"
+      className={plusJakarta.variable}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen antialiased">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

@@ -6,6 +6,7 @@ import { FormEvent, useState } from "react";
 import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { FinlyLogo } from "@/components/brand/FinlyLogo";
+import { ThemeToggleButton } from "@/components/ThemeProvider";
 import { translateAuthError } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 
@@ -75,16 +76,16 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="fixed top-4 right-4 z-20">
+        <ThemeToggleButton />
+      </div>
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-8 shadow-2xl shadow-black/40">
         <Link href="/" className="mb-6 flex items-center gap-3 transition hover:opacity-90">
           <FinlyLogo size="lg" showText={false} />
           <div>
-            <p className="text-lg font-bold tracking-tight text-white">
-              Fin
-              <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-                ly
-              </span>
+            <p className="text-lg font-extrabold tracking-tight text-white">
+              Fin<span className="finly-wordmark-accent">ly</span>
             </p>
             <p className="text-xs text-slate-400">
               Acceso completo gratis por lanzamiento

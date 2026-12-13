@@ -24,17 +24,15 @@ export function FinlyLogo({
 
   return (
     <span className={`inline-flex items-center ${s.gap} ${className}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/finly-logo.png"
         alt="Finly"
-        className={`${s.icon} shrink-0 select-none object-contain drop-shadow-[0_2px_10px_rgba(16,185,129,0.28)]`}
+        className={`${s.icon} shrink-0 select-none object-contain drop-shadow-[0_4px_12px_rgba(16,185,129,0.25)]`}
       />
       {showText && (
-        <span className={`${s.text} font-bold tracking-tight text-white`}>
-          Fin
-          <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-            ly
-          </span>
+        <span className={`${s.text} font-extrabold tracking-tight text-white`}>
+          Fin<span className="finly-wordmark-accent">ly</span>
         </span>
       )}
     </span>

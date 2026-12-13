@@ -13,8 +13,14 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: '5mb' }));
   app.setGlobalPrefix('api');
 
+  const rawOrigins = process.env.FRONTEND_URL || 'http://localhost:3000';
+  const allowedOrigins = rawOrigins
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.enableCors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
   });
 
@@ -26,22 +32,30 @@ async function bootstrap() {
     }),
   );
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Finly API')
-    .setDescription(
-      'API modular de Finly para gestión de cuentas, ingresos/egresos, inventario y ventas, objetivos de ahorro, recordatorios, deudas y administración SaaS.',
-    )
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
+  const enableSwagger =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true';
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
+  if (enableSwagger) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Finly API')
+      .setDescription(
+        'API modular de Finly para gestión de cuentas, ingresos/egresos, inventario y ventas, objetivos de ahorro, recordatorios, deudas y administración SaaS.',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth()
+      .build();
 
-  const port = process.env.PORT || 4000;
-  await app.listen(port);
-  console.log(`Backend ejecutándose en http://localhost:${port}/api`);
-  console.log(`Documentación Swagger en http://localhost:${port}/api/docs`);
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document);
+  }
+
+  const port = Number(process.env.PORT) || 4000;
+  await app.listen(port, '0.0.0.0');
+  console.log(`Backend ejecutándose en http://0.0.0.0:${port}/api`);
+  if (enableSwagger) {
+    console.log(`Documentación Swagger en http://0.0.0.0:${port}/api/docs`);
+  }
 }
 
 bootstrap();

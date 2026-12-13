@@ -21,6 +21,23 @@ const PROTECTED_PREFIXES = [
   "/admin",
 ];
 
+function buildPublicRedirectUrl(request: NextRequest, targetPath: string): URL {
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  if (forwardedHost) {
+    const forwardedProto =
+      request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+      "https";
+    return new URL(targetPath, `${forwardedProto}://${forwardedHost}`);
+  }
+  const cloned = request.nextUrl.clone();
+  cloned.pathname = targetPath;
+  cloned.search = "";
+  return cloned;
+}
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -51,9 +68,7 @@ export async function updateSession(request: NextRequest) {
 
   if (!hasAuthCookie) {
     if (isProtected) {
-      const loginUrl = request.nextUrl.clone();
-      loginUrl.pathname = "/login";
-      return NextResponse.redirect(loginUrl);
+      return NextResponse.redirect(buildPublicRedirectUrl(request, "/login"));
     }
     return supabaseResponse;
   }
@@ -86,15 +101,11 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getSession();
 
   if (!session && isProtected) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
-    return NextResponse.redirect(loginUrl);
+    return NextResponse.redirect(buildPublicRedirectUrl(request, "/login"));
   }
 
   if (session && isAuthRoute) {
-    const dashboardUrl = request.nextUrl.clone();
-    dashboardUrl.pathname = "/dashboard";
-    return NextResponse.redirect(dashboardUrl);
+    return NextResponse.redirect(buildPublicRedirectUrl(request, "/dashboard"));
   }
 
   return supabaseResponse;

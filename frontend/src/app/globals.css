@@ -114,6 +114,9 @@ html[data-theme="light"] .bg-\[\#0b0f17\]\/90 {
   background-color: rgba(255, 255, 255, 0.88) !important;
 }
 html[data-theme="light"] .bg-\[\#0f1522\],
+html[data-theme="light"] .bg-\[\#0f1522\]\/60,
+html[data-theme="light"] .bg-\[\#0f1522\]\/80,
+html[data-theme="light"] .bg-\[\#0f1522\]\/90,
 html[data-theme="light"] .bg-\[\#0d1320\],
 html[data-theme="light"] .bg-\[\#0b101b\] {
   background-color: #ffffff !important;
@@ -127,15 +130,17 @@ html[data-theme="light"] .bg-\[\#141c2c\] {
   box-shadow: var(--shadow-card);
 }
 html[data-theme="light"] .bg-\[\#121826\]\/70,
+html[data-theme="light"] .bg-\[\#121826\]\/60,
 html[data-theme="light"] .bg-\[\#121826\]\/50 {
   background-color: rgba(255, 255, 255, 0.85) !important;
 }
 
 /* Modal backdrops softer & cleaner on light mode */
+html[data-theme="light"] .bg-black\/80,
 html[data-theme="light"] .bg-black\/70,
 html[data-theme="light"] .bg-black\/75,
 html[data-theme="light"] .bg-black\/65 {
-  background-color: rgba(15, 23, 42, 0.42) !important;
+  background-color: rgba(15, 23, 42, 0.48) !important;
 }
 /* Keep photo corner badges dark & readable */
 html[data-theme="light"] span.bg-black\/70,
@@ -159,6 +164,7 @@ html[data-theme="light"] input:disabled.bg-slate-900 {
 }
 
 html[data-theme="light"] .bg-slate-950:not(input):not(select):not(textarea),
+html[data-theme="light"] .bg-slate-950\/90,
 html[data-theme="light"] .bg-slate-950\/80,
 html[data-theme="light"] .bg-slate-950\/70,
 html[data-theme="light"] .bg-slate-950\/65,

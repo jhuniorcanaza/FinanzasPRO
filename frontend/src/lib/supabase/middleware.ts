@@ -1,11 +1,5 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-
-type CookieToSet = {
-  name: string;
-  value: string;
-  options: CookieOptions;
-};
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -39,7 +33,7 @@ function buildPublicRedirectUrl(request: NextRequest, targetPath: string): URL {
 }
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
+  const supabaseResponse = NextResponse.next({ request });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -77,19 +71,16 @@ export async function updateSession(request: NextRequest) {
     return supabaseResponse;
   }
 
+  // En modo lectura no re-emitimos cabeceras Set-Cookie grandes desde el servidor
+  // para evitar errores 502 (proxy_buffer_size 4k) en Nginx; el cliente web de
+  // Supabase refresca las cookies directamente en el navegador.
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(cookiesToSet: CookieToSet[]) {
-        cookiesToSet.forEach(({ name, value }) =>
-          request.cookies.set(name, value),
-        );
-        supabaseResponse = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          supabaseResponse.cookies.set(name, value, options),
-        );
+      setAll() {
+        // Manejado del lado del navegador por createBrowserClient
       },
     },
   });

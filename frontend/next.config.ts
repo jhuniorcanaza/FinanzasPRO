@@ -1,7 +1,16 @@
 import type { NextConfig } from "next";
 
+const isDockerBuild = process.env.DOCKER_BUILD === "1";
+
 const nextConfig: NextConfig = {
-  ...(process.env.DOCKER_BUILD === "1" ? { output: "standalone" } : {}),
+  ...(isDockerBuild
+    ? {
+        output: "standalone",
+        // En la VPS evitamos duplicar ESLint/TSC pesados (ya se validan en local)
+        eslint: { ignoreDuringBuilds: true },
+        typescript: { ignoreBuildErrors: true },
+      }
+    : {}),
   images: {
     remotePatterns: [
       {

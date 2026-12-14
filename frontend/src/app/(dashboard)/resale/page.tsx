@@ -24,7 +24,7 @@ import { ExtraCostModal } from "@/components/resale/ExtraCostModal";
 import { ResaleDetailModal } from "@/components/resale/ResaleDetailModal";
 import { SellItemModal } from "@/components/resale/SellItemModal";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { exportInventoryExcel } from "@/lib/reports";
 import { deleteResalePhotoByUrl } from "@/lib/storage";
@@ -78,9 +78,15 @@ export default function ResalePage() {
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [search, setSearch] = useState("");
 
-  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
-  const [resaleRes, setResaleRes] = useState<ResaleResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
+  );
+  const [resaleRes, setResaleRes] = useState<ResaleResponse | null>(() =>
+    getCachedApi<ResaleResponse>("/resale?status=ALL&currency=BOB"),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<ResaleResponse>("/resale?status=ALL&currency=BOB"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -105,14 +111,9 @@ export default function ResalePage() {
   const loadData = useCallback(async () => {
     setError(null);
     try {
-      const params = new URLSearchParams();
-      params.set("status", statusFilter);
-      params.set("currency", currency);
-      if (search.trim()) params.set("search", search.trim());
-
       const [accs, resale] = await Promise.all([
         apiFetch<AccountsResponse>("/accounts"),
-        apiFetch<ResaleResponse>(`/resale?${params.toString()}`),
+        apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`),
       ]);
       setAccountsRes(accs);
       setResaleRes(resale);
@@ -125,11 +126,43 @@ export default function ResalePage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, currency, search]);
+  }, [currency]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Instant 0ms local filtering for status tabs & search (no extra roundtrips!)
+  const filteredItems = useMemo(() => {
+    const all = resaleRes?.items ?? [];
+    const q = search.trim().toLowerCase();
+    return all.filter((item) => {
+      if (statusFilter === "ACTIVE" && item.remainingQuantity === 0) {
+        return false;
+      }
+      if (
+        statusFilter !== "ALL" &&
+        statusFilter !== "ACTIVE" &&
+        item.status !== statusFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = [
+          item.name,
+          item.source,
+          item.buyerName,
+          item.notes,
+          ...(item.sales ?? []).map((s) => s.buyerName),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [resaleRes, statusFilter, search]);
 
   async function handleDelete(item: ResaleItem) {
     setBusyId(item.id);
@@ -182,16 +215,16 @@ export default function ResalePage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={!resaleRes || resaleRes.items.length === 0}
+            disabled={filteredItems.length === 0}
             onClick={async () => {
-              if (!resaleRes) return;
+              if (filteredItems.length === 0) return;
               try {
                 const userName =
                   profile?.nickname ||
                   profile?.fullName ||
                   profile?.email?.split("@")[0] ||
                   undefined;
-                await exportInventoryExcel(resaleRes.items, currency, userName);
+                await exportInventoryExcel(filteredItems, currency, userName);
                 showToast(
                   "Inventario y ventas detalladas exportados a Excel real (.xlsx).",
                 );
@@ -380,7 +413,7 @@ export default function ResalePage() {
           <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
           Cargando inventario...
         </div>
-      ) : !resaleRes || resaleRes.items.length === 0 ? (
+      ) : filteredItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-700 bg-[#121826]/70 p-10 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <Package className="h-6 w-6" />
@@ -408,7 +441,7 @@ export default function ResalePage() {
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {resaleRes.items.map((item) => {
+          {filteredItems.map((item) => {
             const badge = STATUS_BADGE[item.status];
             const isSold = item.status === "SOLD" || item.remainingQuantity === 0;
             const isMultiUnit = item.quantity > 1;

@@ -1,19 +1,22 @@
+# syntax=docker/dockerfile:1
 # =============================================================================
-# Finly Frontend — Production Multi-Stage Dockerfile (Node 22 + Next.js 15 Standalone)
+# Finly Frontend — Fast Cached Production Dockerfile (Node 22 + Next.js 15)
 # =============================================================================
-
-FROM node:22-slim AS deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
 
 FROM node:22-slim AS builder
 WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DOCKER_BUILD=1
+# Prevent OOM swap thrashing on shared VPS during webpack build
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 
-# Build-time public variables embedded into the Next.js client bundle
+# 1. Install dependencies first (cached unless package*.json changes)
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,id=finly-npm-frontend,target=/root/.npm \
+    npm ci --no-audit --no-fund
+
+# 2. Build-time public vars AFTER npm ci so env changes never re-run npm ci
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ARG NEXT_PUBLIC_API_URL=/api
@@ -26,13 +29,13 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 ENV NEXT_PUBLIC_SUPPORT_WHATSAPP=$NEXT_PUBLIC_SUPPORT_WHATSAPP
 
-COPY --from=deps /app/node_modules ./node_modules
+# 3. Copy source and build with persistent Next.js webpack cache mount!
 COPY . .
-
-RUN npm run build
+RUN --mount=type=cache,id=finly-next-cache,target=/app/.next/cache \
+    npm run build
 
 # -----------------------------------------------------------------------------
-# Production Runtime Image
+# Slim Production Runtime Image
 # -----------------------------------------------------------------------------
 FROM node:22-slim AS runner
 WORKDIR /app

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { PrismaService } from '../../prisma/prisma.service';
+import { invalidateUserReadCache } from '../cache/user-cache.interceptor';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { sanitizeTimeZone } from '../utils/timezone.util';
 
@@ -16,9 +17,10 @@ interface CachedAuthEntry {
   expiresAt: number;
 }
 
-const AUTH_CACHE_TTL_MS = 60_000; // 60s in-memory TTL cache per verified JWT
+const AUTH_CACHE_TTL_MS = 300_000; // 5 min in-memory TTL cache (always capped by JWT exp)
 const MAX_CACHE_SIZE = 500;
 const authCache = new Map<string, CachedAuthEntry>();
+const inFlightAuth = new Map<string, Promise<AuthenticatedUser>>();
 
 export function invalidateAuthCacheForUser(userId: string) {
   for (const [token, entry] of authCache.entries()) {
@@ -26,6 +28,7 @@ export function invalidateAuthCacheForUser(userId: string) {
       authCache.delete(token);
     }
   }
+  invalidateUserReadCache(userId);
 }
 
 function getJwtExpirationMs(token: string): number | null {
@@ -61,37 +64,11 @@ export class SupabaseAuthGuard implements CanActivate {
     }
   }
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (!this.supabase) {
-      throw new UnauthorizedException(
-        'Supabase no está configurado en el backend (.env).',
-      );
-    }
-
-    const request = context.switchToHttp().getRequest();
-    const authHeader: string | undefined = request.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Token de autenticación requerido.');
-    }
-
-    const token = authHeader.slice(7).trim();
-    const headerTz = request.headers['x-timezone'] as string | undefined;
-    const now = Date.now();
-
-    const cached = authCache.get(token);
-    if (cached && cached.expiresAt > now) {
-      request.user = {
-        ...cached.user,
-        timezone: sanitizeTimeZone(headerTz || cached.user.profile.timezone),
-      };
-      return true;
-    }
-    if (cached) {
-      authCache.delete(token);
-    }
-
-    const { data, error } = await this.supabase.auth.getUser(token);
+  private async verifyAndLoadUser(
+    token: string,
+    headerTz?: string,
+  ): Promise<AuthenticatedUser> {
+    const { data, error } = await this.supabase!.auth.getUser(token);
     const email = data.user?.email;
 
     if (error || !data.user || !email) {
@@ -126,7 +103,6 @@ export class SupabaseAuthGuard implements CanActivate {
       oauthAvatar &&
       Math.abs(profile.updatedAt.getTime() - profile.createdAt.getTime()) < 5000
     ) {
-      // Auto-fill Google photo on first sign-in if user hasn't customized their profile yet
       profile = await this.prisma.userProfile.update({
         where: { id: profile.id },
         data: { avatarUrl: oauthAvatar },
@@ -147,6 +123,7 @@ export class SupabaseAuthGuard implements CanActivate {
       profile,
     };
 
+    const now = Date.now();
     const jwtExpMs = getJwtExpirationMs(token);
     const cacheUntil = jwtExpMs
       ? Math.min(now + AUTH_CACHE_TTL_MS, jwtExpMs - 5_000)
@@ -163,7 +140,53 @@ export class SupabaseAuthGuard implements CanActivate {
       });
     }
 
-    request.user = authenticatedUser;
+    return authenticatedUser;
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (!this.supabase) {
+      throw new UnauthorizedException(
+        'Supabase no está configurado en el backend (.env).',
+      );
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const authHeader: string | undefined = request.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Token de autenticación requerido.');
+    }
+
+    const token = authHeader.slice(7).trim();
+    const headerTz = request.headers['x-timezone'] as string | undefined;
+    const now = Date.now();
+
+    const cached = authCache.get(token);
+    if (cached && cached.expiresAt > now) {
+      request.user = {
+        ...cached.user,
+        timezone: sanitizeTimeZone(headerTz || cached.user.profile.timezone),
+      };
+      return true;
+    }
+    if (cached) {
+      authCache.delete(token);
+    }
+
+    // Single-flight deduplication: 6 parallel requests on cold load share 1 Supabase call!
+    let pending = inFlightAuth.get(token);
+    if (!pending) {
+      pending = this.verifyAndLoadUser(token, headerTz).finally(() => {
+        inFlightAuth.delete(token);
+      });
+      inFlightAuth.set(token, pending);
+    }
+
+    const verifiedUser = await pending;
+    request.user = {
+      ...verifiedUser,
+      timezone: sanitizeTimeZone(headerTz || verifiedUser.profile.timezone),
+    };
     return true;
   }
 }

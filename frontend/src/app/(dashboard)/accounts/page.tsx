@@ -25,7 +25,7 @@ import { AccountIcon } from "@/components/accounts/AccountIcon";
 import { AdjustBalanceModal } from "@/components/accounts/AdjustBalanceModal";
 import { TransferModal } from "@/components/accounts/TransferModal";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import {
   ACCOUNT_TYPE_LABELS,
   formatDateTime,
@@ -39,10 +39,18 @@ import type {
 
 export default function AccountsPage() {
   const { privacyMode, refreshShellStats } = useUserProfile();
-  const [data, setData] = useState<AccountsResponse | null>(null);
-  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts?includeArchived=false"),
+  );
+  const [transfers, setTransfers] = useState<TransferRecord[]>(
+    () =>
+      getCachedApi<TransferRecord[]>("/accounts/transfers/recent?limit=15") ??
+      [],
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<AccountsResponse>("/accounts?includeArchived=false"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -89,9 +97,12 @@ export default function AccountsPage() {
   }, [includeArchived]);
 
   useEffect(() => {
-    setLoading(true);
+    const cachedAccs = getCachedApi<AccountsResponse>(
+      `/accounts?includeArchived=${includeArchived ? "true" : "false"}`,
+    );
+    if (!cachedAccs) setLoading(true);
     loadData();
-  }, [loadData]);
+  }, [loadData, includeArchived]);
 
   async function handleArchiveToggle(account: AccountItem) {
     setBusyId(account.id);

@@ -23,7 +23,7 @@ import { GoalIcon } from "@/components/goals/GoalIcon";
 import { GoalMovementModal } from "@/components/goals/GoalMovementModal";
 import { RecurringExpenseModal } from "@/components/goals/RecurringExpenseModal";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type {
   AccountsResponse,
@@ -62,9 +62,15 @@ const TRAFFIC_LIGHT = {
 
 export default function GoalsPage() {
   const [currency, setCurrency] = useState<Currency>("BOB");
-  const [overview, setOverview] = useState<GoalsOverviewResponse | null>(null);
-  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<GoalsOverviewResponse | null>(() =>
+    getCachedApi<GoalsOverviewResponse>("/goals?currency=BOB"),
+  );
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<GoalsOverviewResponse>("/goals?currency=BOB"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 

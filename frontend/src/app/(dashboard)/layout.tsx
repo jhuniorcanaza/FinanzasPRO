@@ -34,7 +34,12 @@ import { ProfileSettingsModal } from "@/components/profile/ProfileSettingsModal"
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { UserProfileContext } from "@/components/UserProfileContext";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
-import { apiFetch, getBrowserTimeZone } from "@/lib/api";
+import {
+  apiFetch,
+  clearApiCache,
+  getBrowserTimeZone,
+  prefetchApi,
+} from "@/lib/api";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type {
@@ -161,41 +166,89 @@ export default function DashboardLayout({
           body: JSON.stringify({ timezone: localTz }),
         }).catch(() => {});
       }
-
-      // Guide brand-new users with 0 accounts through 20s onboarding
-      if (
-        res.accountsCount === 0 &&
-        pathname !== "/onboarding" &&
-        pathname !== "/accounts" &&
-        pathname !== "/admin"
-      ) {
-        router.replace("/onboarding");
-      }
     } catch {
       // Mantiene navegación disponible
     } finally {
       setProfileLoading(false);
     }
-  }, [pathname, router]);
+  }, []);
 
+  // Load profile & shell stats ONCE on mount (not on every route navigation!)
   useEffect(() => {
     refreshProfile();
     refreshShellStats();
   }, [refreshProfile, refreshShellStats]);
 
-  // Poll due reminders every 60s while app is open
+  // Guide brand-new users with 0 accounts through 20s onboarding
+  useEffect(() => {
+    if (
+      profile &&
+      profile.accountsCount === 0 &&
+      pathname !== "/onboarding" &&
+      pathname !== "/accounts" &&
+      pathname !== "/admin"
+    ) {
+      router.replace("/onboarding");
+    }
+  }, [profile, pathname, router]);
+
+  // Poll due reminders every 90s while app is open
   useEffect(() => {
     const timer = window.setInterval(() => {
-      apiFetch<RemindersResponse>("/reminders")
+      apiFetch<RemindersResponse>("/reminders", { forceRefresh: true })
         .then((res) => {
           const due = res.items.filter((r) => r.isDue);
           setDueReminders(due);
           triggerBrowserNotifications(due);
         })
         .catch(() => {});
-    }, 60_000);
+    }, 90_000);
     return () => window.clearInterval(timer);
   }, [triggerBrowserNotifications]);
+
+  const prefetchRouteData = useCallback(
+    (href: string) => {
+      const cur = profile?.defaultCurrency ?? "BOB";
+      switch (href) {
+        case "/dashboard":
+          prefetchApi("/accounts");
+          prefetchApi("/categories");
+          prefetchApi(`/transactions/analytics?period=month&currency=${cur}&scope=PERSONAL`);
+          prefetchApi("/transactions?period=all&limit=6");
+          break;
+        case "/accounts":
+          prefetchApi("/accounts?includeArchived=false");
+          prefetchApi("/accounts/transfers/recent?limit=15");
+          break;
+        case "/transactions":
+          prefetchApi("/accounts");
+          prefetchApi("/categories");
+          prefetchApi("/transactions?period=month&scope=ALL&limit=60");
+          prefetchApi(`/transactions/analytics?period=month&currency=${cur}&scope=PERSONAL`);
+          break;
+        case "/categories":
+          prefetchApi("/categories");
+          prefetchApi("/accounts");
+          break;
+        case "/resale":
+          prefetchApi("/accounts");
+          prefetchApi(`/resale?status=ALL&currency=${cur}`);
+          break;
+        case "/goals":
+          prefetchApi(`/goals?currency=${cur}`);
+          prefetchApi("/accounts");
+          break;
+        case "/debts":
+          prefetchApi(`/debts?currency=${cur}`);
+          prefetchApi("/accounts");
+          break;
+        case "/reminders":
+          prefetchApi("/reminders");
+          break;
+      }
+    },
+    [profile?.defaultCurrency],
+  );
 
   // Close mobile drawer on route change
   useEffect(() => {
@@ -266,6 +319,7 @@ export default function DashboardLayout({
   }
 
   async function handleLogout() {
+    clearApiCache();
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
@@ -397,6 +451,8 @@ export default function DashboardLayout({
               <Link
                 key={item.href}
                 href={item.href}
+                onMouseEnter={() => prefetchRouteData(item.href)}
+                onTouchStart={() => prefetchRouteData(item.href)}
                 className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
                   active
                     ? "bg-emerald-500/15 text-emerald-400"

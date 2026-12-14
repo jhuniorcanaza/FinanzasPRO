@@ -27,7 +27,7 @@ import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel
 import { ReceiptLightboxModal } from "@/components/transactions/ReceiptLightboxModal";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import {
   formatCustomRangeLabel,
   getDefaultCustomRange,
@@ -85,13 +85,28 @@ export default function TransactionsPage() {
     subtitle: string;
   } | null>(null);
 
-  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [txRes, setTxRes] = useState<TransactionsResponse | null>(null);
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
+  );
+  const [categories, setCategories] = useState<CategoryItem[]>(
+    () => getCachedApi<CategoryItem[]>("/categories") ?? [],
+  );
+  const [txRes, setTxRes] = useState<TransactionsResponse | null>(() =>
+    getCachedApi<TransactionsResponse>("/transactions?period=month&scope=ALL&limit=60"),
+  );
   const [analytics, setAnalytics] =
-    useState<TransactionsAnalyticsResponse | null>(null);
+    useState<TransactionsAnalyticsResponse | null>(() =>
+      getCachedApi<TransactionsAnalyticsResponse>(
+        "/transactions/analytics?period=month&currency=BOB&scope=PERSONAL",
+      ),
+    );
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () =>
+      !getCachedApi<TransactionsResponse>(
+        "/transactions?period=month&scope=ALL&limit=60",
+      ),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 

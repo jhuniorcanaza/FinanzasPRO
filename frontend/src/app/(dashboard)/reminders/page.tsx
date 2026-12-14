@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type {
   ReminderItem,
@@ -39,8 +39,12 @@ function defaultDateTimeInput(): string {
 
 export default function RemindersPage() {
   const { refreshShellStats } = useUserProfile();
-  const [data, setData] = useState<RemindersResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<RemindersResponse | null>(() =>
+    getCachedApi<RemindersResponse>("/reminders"),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<RemindersResponse>("/reminders"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 

@@ -298,14 +298,72 @@ export class ResaleService {
   ) {
     const currency = query.currency ?? Currency.BOB;
 
-    const allItems = await this.prisma.resaleItem.findMany({
-      where: {
-        userId,
-        currency,
-      },
-      include: RESALE_ITEM_INCLUDE,
-      orderBy: [{ status: 'asc' }, { purchaseDate: 'desc' }],
-    });
+    // Fetch all 4 tables in ONE single parallel network roundtrip instead of
+    // Prisma's 3-4 sequential nested include queries across Brazil latency!
+    const [rawItems, rawTransactions, rawSales, userAccounts] =
+      await Promise.all([
+        this.prisma.resaleItem.findMany({
+          where: { userId, currency },
+          orderBy: [{ status: 'asc' }, { purchaseDate: 'desc' }],
+        }),
+        this.prisma.transaction.findMany({
+          where: { userId, resaleItemId: { not: null } },
+          select: {
+            id: true,
+            resaleItemId: true,
+            type: true,
+            amount: true,
+            currency: true,
+            description: true,
+            notes: true,
+            date: true,
+            accountId: true,
+          },
+        }),
+        this.prisma.resaleSale.findMany({
+          where: { userId, currency },
+          orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }],
+        }),
+        this.prisma.account.findMany({
+          where: { userId },
+          select: { id: true, name: true, currency: true, color: true },
+        }),
+      ]);
+
+    const accountMap = new Map(userAccounts.map((a) => [a.id, a]));
+    const fallbackAccount = {
+      id: '',
+      name: 'Cuenta',
+      currency,
+      color: '#64748b',
+    };
+
+    const txByItem = new Map<string, FullResaleItem['transactions']>();
+    for (const tx of rawTransactions) {
+      if (!tx.resaleItemId) continue;
+      const list = txByItem.get(tx.resaleItemId) ?? [];
+      list.push({
+        ...(tx as unknown as FullResaleItem['transactions'][number]),
+        account: accountMap.get(tx.accountId) ?? fallbackAccount,
+      });
+      txByItem.set(tx.resaleItemId, list);
+    }
+
+    const salesByItem = new Map<string, FullResaleItem['sales']>();
+    for (const sale of rawSales) {
+      const list = salesByItem.get(sale.resaleItemId) ?? [];
+      list.push({
+        ...sale,
+        saleAccount: accountMap.get(sale.saleAccountId) ?? fallbackAccount,
+      });
+      salesByItem.set(sale.resaleItemId, list);
+    }
+
+    const allItems: FullResaleItem[] = rawItems.map((item) => ({
+      ...item,
+      transactions: txByItem.get(item.id) ?? [],
+      sales: salesByItem.get(item.id) ?? [],
+    }));
 
     const { startOfToday, startOfWeek, startOfMonth } =
       getTimeZoneBoundaries(timeZone);

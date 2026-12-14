@@ -1,5 +1,6 @@
+# syntax=docker/dockerfile:1
 # =============================================================================
-# Finly Backend — Production Multi-Stage Dockerfile (Node 22 + NestJS 11 + Prisma 6)
+# Finly Backend — Fast Cached Production Dockerfile (Node 22 + NestJS 11 + Prisma 6)
 # =============================================================================
 
 FROM node:22-slim AS base
@@ -10,11 +11,12 @@ RUN apt-get update -y \
   && rm -rf /var/lib/apt/lists/*
 
 # -----------------------------------------------------------------------------
-# Build stage (devDependencies + Prisma generate + NestJS compile)
+# Build stage
 # -----------------------------------------------------------------------------
 FROM base AS builder
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,id=finly-npm-backend,target=/root/.npm \
+    npm ci --no-audit --no-fund
 
 COPY prisma ./prisma
 RUN npx prisma generate
@@ -24,16 +26,16 @@ COPY src ./src
 RUN npm run build
 
 # -----------------------------------------------------------------------------
-# Production Runtime Image (fast, no slow chown -R over node_modules)
+# Production Runtime Image
 # -----------------------------------------------------------------------------
 FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=4000
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN --mount=type=cache,id=finly-npm-backend,target=/root/.npm \
+    npm ci --omit=dev --no-audit --no-fund
 
-# Copy generated Prisma engine & compiled dist
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/prisma ./prisma

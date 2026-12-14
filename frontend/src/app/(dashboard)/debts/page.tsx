@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type {
   AccountsResponse,
@@ -26,9 +26,15 @@ export default function DebtsPage() {
   const { privacyMode, refreshShellStats } = useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [filter, setFilter] = useState<"ALL" | "RECEIVABLE" | "PAYABLE" | "PAID">("ALL");
-  const [data, setData] = useState<DebtsResponse | null>(null);
-  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DebtsResponse | null>(() =>
+    getCachedApi<DebtsResponse>("/debts?currency=BOB"),
+  );
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<DebtsResponse>("/debts?currency=BOB"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 

@@ -14,7 +14,7 @@ import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCa
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
 import { useUserProfile } from "@/components/UserProfileContext";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type {
   AccountsResponse,
@@ -25,9 +25,15 @@ import type {
 export default function CategoriesPage() {
   const { profile, privacyMode, refreshShellStats } = useUserProfile();
   const [tab, setTab] = useState<CategoryType>("EXPENSE");
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<CategoryItem[]>(
+    () => getCachedApi<CategoryItem[]>("/categories") ?? [],
+  );
+  const [accountsRes, setAccountsRes] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedApi<CategoryItem[]>("/categories"),
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 

@@ -26,7 +26,7 @@ import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
 import { ReceiptLightboxModal } from "@/components/transactions/ReceiptLightboxModal";
 import { TransactionFormModal } from "@/components/transactions/TransactionFormModal";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getCachedApi } from "@/lib/api";
 import {
   ACCOUNT_TYPE_LABELS,
   formatDateTime,
@@ -43,18 +43,33 @@ import type {
 
 export default function DashboardPage() {
   const { profile, privacyMode, refreshShellStats } = useUserProfile();
-  const [accountsData, setAccountsData] = useState<AccountsResponse | null>(
-    null,
+  const currency = profile?.defaultCurrency ?? "BOB";
+  const resaleEnabled = profile?.resaleModuleEnabled !== false;
+
+  const [accountsData, setAccountsData] = useState<AccountsResponse | null>(() =>
+    getCachedApi<AccountsResponse>("/accounts"),
   );
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>(
+    () => getCachedApi<CategoryItem[]>("/categories") ?? [],
+  );
   const [analytics, setAnalytics] =
-    useState<TransactionsAnalyticsResponse | null>(null);
-  const [recentTx, setRecentTx] = useState<TransactionsResponse | null>(null);
-  const [resaleData, setResaleData] = useState<ResaleResponse | null>(null);
-  const [goalsData, setGoalsData] = useState<GoalsOverviewResponse | null>(
-    null,
+    useState<TransactionsAnalyticsResponse | null>(() =>
+      getCachedApi<TransactionsAnalyticsResponse>(
+        `/transactions/analytics?period=month&currency=${currency}&scope=PERSONAL`,
+      ),
+    );
+  const [recentTx, setRecentTx] = useState<TransactionsResponse | null>(() =>
+    getCachedApi<TransactionsResponse>("/transactions?period=all&limit=6"),
   );
-  const [loading, setLoading] = useState(true);
+  const [resaleData, setResaleData] = useState<ResaleResponse | null>(() =>
+    resaleEnabled
+      ? getCachedApi<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
+      : null,
+  );
+  const [goalsData, setGoalsData] = useState<GoalsOverviewResponse | null>(() =>
+    getCachedApi<GoalsOverviewResponse>(`/goals?currency=${currency}`),
+  );
+  const [loading, setLoading] = useState(() => !getCachedApi<AccountsResponse>("/accounts"));
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -66,9 +81,6 @@ export default function DashboardPage() {
     title: string;
     subtitle: string;
   } | null>(null);
-
-  const currency = profile?.defaultCurrency ?? "BOB";
-  const resaleEnabled = profile?.resaleModuleEnabled !== false;
 
   const loadDashboard = useCallback(async () => {
     setError(null);

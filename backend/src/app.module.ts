@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { UserReadCacheInterceptor } from './common/cache/user-cache.interceptor';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -32,6 +34,12 @@ import { AiModule } from './modules/ai/ai.module';
     RemindersModule,
     DebtsModule,
     AiModule,
+  ],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: UserReadCacheInterceptor,
+    },
   ],
 })
 export class AppModule {}

@@ -9,6 +9,7 @@ const PROTECTED_PREFIXES = [
   "/categories",
   "/resale",
   "/goals",
+  "/bills",
   "/reminders",
   "/debts",
   "/upgrade",

@@ -1,9 +1,22 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ReminderRepeat } from '@prisma/client';
+import { DebtStatus, DebtType, Prisma, ReminderRepeat } from '@prisma/client';
+import {
+  getTimeZoneBoundaries,
+  getWallClockParts,
+} from '../../common/utils/timezone.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateReminderDto, UpdateReminderDto } from './dto/reminder.dto';
 
-function advanceReminderDate(current: Date, repeat: ReminderRepeat, now: Date): Date {
+function toNumber(value: Prisma.Decimal | number | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  return Number(Number(value).toFixed(2));
+}
+
+function advanceReminderDate(
+  current: Date,
+  repeat: ReminderRepeat,
+  now: Date,
+): Date {
   const next = new Date(current.getTime());
   if (repeat === ReminderRepeat.ONCE) return next;
 
@@ -21,25 +34,148 @@ function advanceReminderDate(current: Date, repeat: ReminderRepeat, now: Date): 
   return next;
 }
 
+export interface AutoReminderAlert {
+  id: string;
+  kind: 'BILL' | 'DEBT_PAYABLE' | 'DEBT_RECEIVABLE';
+  title: string;
+  subtitle: string;
+  dueDate: Date;
+  daysUntilDue: number;
+  isOverdue: boolean;
+  amount: number;
+  currency: string;
+  href: '/bills' | '/debts';
+}
+
 @Injectable()
 export class RemindersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(userId: string) {
+  async findAll(userId: string, timeZone?: string) {
     const now = new Date();
-    const items = await this.prisma.reminder.findMany({
-      where: { userId },
-      orderBy: [{ isEnabled: 'desc' }, { remindAt: 'asc' }],
-    });
+    const tz = getTimeZoneBoundaries(timeZone, now);
+    const todayUtcMs = Date.UTC(tz.localYear, tz.localMonth - 1, tz.localDay);
+    const soonCutoff = new Date(now.getTime() + 4 * 86_400_000);
+
+    const [items, upcomingBills, upcomingDebts] = await Promise.all([
+      this.prisma.reminder.findMany({
+        where: { userId },
+        orderBy: [{ isEnabled: 'desc' }, { remindAt: 'asc' }],
+      }),
+      this.prisma.recurringExpense.findMany({
+        where: {
+          userId,
+          isActive: true,
+          nextDueDate: { lte: soonCutoff },
+        },
+        orderBy: { nextDueDate: 'asc' },
+      }),
+      this.prisma.debt.findMany({
+        where: {
+          userId,
+          status: DebtStatus.OPEN,
+          dueDate: { not: null, lte: soonCutoff },
+        },
+        orderBy: { dueDate: 'asc' },
+      }),
+    ]);
 
     const formatted = items.map((r) => ({
       ...r,
       isDue: r.isEnabled && r.remindAt <= now,
     }));
 
+    const autoAlerts: AutoReminderAlert[] = [];
+
+    // 1. Automatic alerts for Basic Services & Fixed/Variable Bills
+    for (const bill of upcomingBills) {
+      const due = getWallClockParts(bill.nextDueDate, tz.timeZone);
+      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
+      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      if (daysUntilDue > 3) continue;
+
+      const monthDiff =
+        (tz.localYear - due.year) * 12 + (tz.localMonth - due.month);
+      const unpaidMonths = monthDiff < 0 ? 0 : monthDiff + 1;
+      const baseAmount = toNumber(bill.amount);
+      const estTotal = Number((baseAmount * Math.max(1, unpaidMonths)).toFixed(2));
+      const curLabel = bill.currency === 'USD' ? 'USD' : 'Bs';
+      const varPrefix = bill.billingType === 'VARIABLE' ? '~' : '';
+
+      let whenLabel = '';
+      if (daysUntilDue < 0) {
+        whenLabel =
+          unpaidMonths > 1
+            ? `${unpaidMonths} meses acumulados (vencido hace ${Math.abs(daysUntilDue)} d)`
+            : `Vencido hace ${Math.abs(daysUntilDue)} ${Math.abs(daysUntilDue) === 1 ? 'día' : 'días'}`;
+      } else if (daysUntilDue === 0) {
+        whenLabel = 'Vence hoy';
+      } else {
+        whenLabel = `Vence en ${daysUntilDue} ${daysUntilDue === 1 ? 'día' : 'días'}`;
+      }
+
+      autoAlerts.push({
+        id: `auto-bill-${bill.id}`,
+        kind: 'BILL',
+        title: `Pagar servicio: ${bill.name}`,
+        subtitle: `${whenLabel} · ${varPrefix}${estTotal} ${curLabel}`,
+        dueDate: bill.nextDueDate,
+        daysUntilDue,
+        isOverdue: daysUntilDue < 0,
+        amount: estTotal,
+        currency: bill.currency,
+        href: '/bills',
+      });
+    }
+
+    // 2. Automatic alerts for Open Debts & Loans with due dates
+    for (const debt of upcomingDebts) {
+      if (!debt.dueDate) continue;
+      const remaining = Number(
+        Math.max(0, toNumber(debt.totalAmount) - toNumber(debt.paidAmount)).toFixed(2),
+      );
+      if (remaining <= 0) continue;
+
+      const due = getWallClockParts(debt.dueDate, tz.timeZone);
+      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
+      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      if (daysUntilDue > 3) continue;
+
+      const curLabel = debt.currency === 'USD' ? 'USD' : 'Bs';
+      const isPayable = debt.type === DebtType.PAYABLE;
+      const whenLabel =
+        daysUntilDue < 0
+          ? `Vencida hace ${Math.abs(daysUntilDue)} ${Math.abs(daysUntilDue) === 1 ? 'día' : 'días'}`
+          : daysUntilDue === 0
+            ? 'Vence hoy'
+            : `Vence en ${daysUntilDue} ${daysUntilDue === 1 ? 'día' : 'días'}`;
+
+      autoAlerts.push({
+        id: `auto-debt-${debt.id}`,
+        kind: isPayable ? 'DEBT_PAYABLE' : 'DEBT_RECEIVABLE',
+        title: isPayable
+          ? `Deuda por pagar: ${debt.personName}`
+          : `Cobro pendiente: ${debt.personName}`,
+        subtitle: `${whenLabel} · Pendiente ${remaining} ${curLabel}`,
+        dueDate: debt.dueDate,
+        daysUntilDue,
+        isOverdue: daysUntilDue < 0,
+        amount: remaining,
+        currency: debt.currency,
+        href: '/debts',
+      });
+    }
+
+    autoAlerts.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+
+    const manualDueCount = formatted.filter((r) => r.isDue).length;
+
     return {
       items: formatted,
-      dueCount: formatted.filter((r) => r.isDue).length,
+      autoAlerts,
+      manualDueCount,
+      autoDueCount: autoAlerts.length,
+      dueCount: manualDueCount + autoAlerts.length,
     };
   }
 

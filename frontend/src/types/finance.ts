@@ -103,7 +103,7 @@ export interface AccountTransactionItem {
     | "RESALE_EXTRA_COST"
     | "RESALE_SALE"
     | "GOAL_CONTRIBUTION";
-  scope: "PERSONAL" | "RESALE" | "TRANSFER";
+  scope: "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
   amount: number;
   destinationAmount: number | null;
   currency: Currency;
@@ -132,7 +132,7 @@ export interface TransactionItem {
     | "RESALE_EXTRA_COST"
     | "RESALE_SALE"
     | "GOAL_CONTRIBUTION";
-  scope: "PERSONAL" | "RESALE" | "TRANSFER";
+  scope: "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
   amount: number;
   destinationAmount: number | null;
   currency: Currency;
@@ -389,10 +389,19 @@ export interface RecurringExpenseItem {
   id: string;
   name: string;
   amount: number;
+  billingType: "FIXED" | "VARIABLE";
   currency: Currency;
   dayOfMonth: number;
+  nextDueDate: string;
+  lastPaidAt: string | null;
+  lastPaidAmount: number | null;
+  notes: string | null;
   isActive: boolean;
   isPendingThisMonth: boolean;
+  daysUntilDue: number;
+  unpaidMonthsCount: number;
+  billStatus: "PAID_AHEAD" | "UPCOMING" | "DUE_SOON" | "OVERDUE";
+  estimatedDueTotal: number;
 }
 
 export interface DailyBudgetSummary {
@@ -492,8 +501,24 @@ export interface ReminderItem {
   updatedAt: string;
 }
 
+export interface AutoReminderAlert {
+  id: string;
+  kind: "BILL" | "DEBT_PAYABLE" | "DEBT_RECEIVABLE";
+  title: string;
+  subtitle: string;
+  dueDate: string;
+  daysUntilDue: number;
+  isOverdue: boolean;
+  amount: number;
+  currency: Currency;
+  href: "/bills" | "/debts";
+}
+
 export interface RemindersResponse {
   items: ReminderItem[];
+  autoAlerts?: AutoReminderAlert[];
+  manualDueCount?: number;
+  autoDueCount?: number;
   dueCount: number;
 }
 

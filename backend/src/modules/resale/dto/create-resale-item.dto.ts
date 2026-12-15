@@ -1,9 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ResaleStatus } from '@prisma/client';
+import { Currency, ResaleStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
+  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -16,6 +18,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -97,9 +100,27 @@ export class CreateResaleItemDto {
   @Min(0.01, { message: 'El precio de compra debe ser mayor a 0.' })
   purchasePrice: number;
 
-  @ApiProperty({ description: 'UUID de la cuenta con la que pagaste el equipo (ej. BCP)' })
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'true = descontar la compra de una cuenta hoy; false = stock inicial que ya tenías comprado antes de usar Finly',
+  })
+  @IsOptional()
+  @IsBoolean()
+  deductFromAccount?: boolean;
+
+  @ApiPropertyOptional({
+    enum: Currency,
+    description: 'Moneda cuando se registra stock previo sin descontar de una cuenta',
+  })
+  @IsOptional()
+  @IsEnum(Currency)
+  currency?: Currency;
+
+  @ApiPropertyOptional({ description: 'UUID de la cuenta con la que pagaste el equipo (ej. BCP)' })
+  @ValidateIf((obj) => obj.deductFromAccount !== false)
   @IsUUID('4', { message: 'Selecciona la cuenta de pago.' })
-  purchaseAccountId: string;
+  purchaseAccountId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

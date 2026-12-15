@@ -318,7 +318,7 @@ export class AccountsService {
         data: {
           userId,
           type: isIncrease ? TransactionType.INCOME : TransactionType.EXPENSE,
-          scope: TransactionScope.PERSONAL,
+          scope: TransactionScope.ADJUSTMENT,
           amount: absAmount,
           currency: account.currency,
           accountId: account.id,

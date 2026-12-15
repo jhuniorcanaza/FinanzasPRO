@@ -32,7 +32,7 @@ export class QueryTransactionsDto {
   type?: TransactionType;
 
   @IsOptional()
-  @IsIn(['ALL', 'PERSONAL', 'RESALE', 'TRANSFER'])
+  @IsIn(['ALL', 'PERSONAL', 'RESALE', 'TRANSFER', 'ADJUSTMENT'])
   scope?: 'ALL' | TransactionScope;
 
   @IsOptional()

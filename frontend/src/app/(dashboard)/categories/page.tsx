@@ -101,7 +101,7 @@ export default function CategoriesPage() {
             setEditingCategory(null);
             setManageOpen(true);
           }}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+          className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 sm:w-auto"
         >
           <SlidersHorizontal className="h-4 w-4" />
           Crear / Definir presupuestos
@@ -165,7 +165,7 @@ export default function CategoriesPage() {
           Cargando categorías...
         </div>
       ) : (
-        <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4">
           {filtered.map((cat) => {
             const hasBudget =
               cat.type === "EXPENSE" && cat.monthlyBudget !== null;
@@ -181,7 +181,7 @@ export default function CategoriesPage() {
             return (
               <div
                 key={cat.id}
-                className={`group relative flex flex-col items-center rounded-2xl border bg-[#121826] p-4 text-center transition hover:-translate-y-0.5 hover:border-slate-600 ${
+                className={`group relative flex flex-col items-center rounded-2xl border bg-[#121826] p-3 text-center transition hover:-translate-y-0.5 hover:border-slate-600 sm:p-4 ${
                   cat.budgetStatus === "EXCEEDED"
                     ? "border-rose-500/45"
                     : cat.budgetStatus === "WARNING"

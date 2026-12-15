@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -7,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Flame,
+  Info,
   Lightbulb,
   Loader2,
   Pause,
@@ -21,7 +23,6 @@ import {
 import { GoalFormModal } from "@/components/goals/GoalFormModal";
 import { GoalIcon } from "@/components/goals/GoalIcon";
 import { GoalMovementModal } from "@/components/goals/GoalMovementModal";
-import { RecurringExpenseModal } from "@/components/goals/RecurringExpenseModal";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
@@ -30,7 +31,6 @@ import type {
   Currency,
   GoalItem,
   GoalsOverviewResponse,
-  RecurringExpenseItem,
 } from "@/types/finance";
 
 const TRAFFIC_LIGHT = {
@@ -81,9 +81,7 @@ export default function GoalsPage() {
   const [movementMode, setMovementMode] = useState<"contribute" | "withdraw">(
     "contribute",
   );
-  const [recurringOpen, setRecurringOpen] = useState(false);
-  const [editingRecurring, setEditingRecurring] =
-    useState<RecurringExpenseItem | null>(null);
+  const [showFormulaInfo, setShowFormulaInfo] = useState(false);
 
   // Confirmations
   const [confirmDeleteGoalId, setConfirmDeleteGoalId] = useState<string | null>(
@@ -161,42 +159,6 @@ export default function GoalsPage() {
     }
   }
 
-  async function handleToggleRecurring(item: RecurringExpenseItem) {
-    setBusyId(item.id);
-    try {
-      await apiFetch(`/goals/recurring/${item.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !item.isActive }),
-      });
-      await loadData();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "No se pudo actualizar el gasto fijo.",
-      );
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleDeleteRecurring(item: RecurringExpenseItem) {
-    setBusyId(item.id);
-    try {
-      await apiFetch(`/goals/recurring/${item.id}`, { method: "DELETE" });
-      showToast(`Gasto fijo "${item.name}" eliminado.`);
-      await loadData();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "No se pudo eliminar el gasto fijo.",
-      );
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   const hasUsd = useMemo(
     () =>
       (accountsRes?.accounts.some((a) => !a.isArchived && a.currency === "USD") ??
@@ -227,8 +189,8 @@ export default function GoalsPage() {
             Objetivos y Límite de Gasto Diario
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Define tus metas, registra tus gastos fijos y descubre exactamente
-            cuánto puedes gastar hoy sin arruinar tu ahorro.
+            Define tus metas de ahorro y descubre exactamente cuánto puedes
+            gastar hoy sin descuidar tus objetivos ni tus servicios del mes.
           </p>
         </div>
 
@@ -252,17 +214,13 @@ export default function GoalsPage() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditingRecurring(null);
-              setRecurringOpen(true);
-            }}
+          <Link
+            href="/bills"
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 hover:border-slate-500 hover:text-white"
           >
             <Receipt className="h-4 w-4 text-amber-400" />
-            + Gasto fijo
-          </button>
+            Servicios y Pagos
+          </Link>
 
           <button
             type="button"
@@ -391,8 +349,69 @@ export default function GoalsPage() {
                       </p>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowFormulaInfo((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 underline decoration-dotted hover:text-white"
+                  >
+                    <Info className="h-3.5 w-3.5 text-emerald-400" />
+                    {showFormulaInfo
+                      ? "Ocultar cómo se calcula"
+                      : "¿Cómo se calcula este límite diario?"}
+                  </button>
                 </div>
               </div>
+
+              {showFormulaInfo && (
+                <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-950/75 p-4 text-xs leading-relaxed text-slate-300">
+                  <p className="font-bold text-white">
+                    Fórmula exacta de tu límite de hoy:
+                  </p>
+                  <p className="mt-1">
+                    <strong>1.</strong> Sumamos tu saldo real en{" "}
+                    <strong>cuentas personales</strong> (sin mezclar tarjetas de
+                    crédito ni cuentas de <em>Capital de Negocio</em>):{" "}
+                    <strong className="text-white">
+                      {formatMoney(
+                        budget.personalLiquidity + budget.spentToday,
+                        currency,
+                      )}
+                    </strong>{" "}
+                    al iniciar el día.
+                  </p>
+                  <p className="mt-1">
+                    <strong>2.</strong> Apartamos tus{" "}
+                    <strong>servicios y pagos pendientes</strong> (
+                    <span className="text-amber-300">
+                      -{formatMoney(budget.fixedExpensesRemaining, currency)}
+                    </span>
+                    ) y el ahorro necesario este mes para tus{" "}
+                    <strong>objetivos activos</strong> (
+                    <span className="text-sky-300">
+                      -
+                      {formatMoney(
+                        budget.goalsRequiredRemainingInMonth,
+                        currency,
+                      )}
+                    </span>
+                    ) → te quedan{" "}
+                    <strong className="text-emerald-300">
+                      {formatMoney(budget.spendableThisMonth, currency)}
+                    </strong>{" "}
+                    libres.
+                  </p>
+                  <p className="mt-1">
+                    <strong>3.</strong> Dividimos eso entre los{" "}
+                    <strong>{budget.daysRemainingInMonth} días</strong> que
+                    quedan del mes (incluyendo hoy) ={" "}
+                    <strong className="text-white">
+                      {formatMoney(budget.dailySpendingLimit, currency)} / día
+                    </strong>
+                    . Semáforo: verde ≤ 75%, ámbar 76–100%, rojo si te pasas.
+                  </p>
+                </div>
+              )}
             </section>
           )}
 
@@ -712,104 +731,33 @@ export default function GoalsPage() {
             )}
           </section>
 
-          {/* Fixed Monthly Recurring Expenses */}
-          <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {/* Clean bridge card to dedicated Servicios y Pagos module */}
+          <section className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#121826] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+                <Receipt className="h-5 w-5" />
+              </div>
               <div>
-                <h2 className="text-base font-semibold text-white">
-                  Gastos fijos mensuales
+                <h2 className="text-sm font-bold text-white">
+                  Servicios básicos y pagos mensuales ahora tienen su propio módulo
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Internet, plan móvil, alquiler o suscripciones que el sistema
-                  reserva antes de calcular tu límite diario.
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Tienes{" "}
+                  <strong className="text-amber-300">
+                    {formatMoney(budget?.fixedExpensesRemaining ?? 0, currency)}
+                  </strong>{" "}
+                  pendientes en servicios activos (fijos y variables como Luz,
+                  Agua, Gas e Internet), descontados automáticamente de tu
+                  límite diario.
                 </p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-amber-300">
-                  Total mensual:{" "}
-                  {formatMoney(budget?.fixedExpensesMonthly ?? 0, currency)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRecurring(null);
-                    setRecurringOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:border-emerald-500/60"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Agregar
-                </button>
-              </div>
             </div>
-
-            {!overview || overview.recurringExpenses.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-800 py-8 text-center text-sm text-slate-400">
-                No tienes gastos fijos registrados todavía. Agrégalos para que
-                tu límite diario sea 100% realista.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-800/80">
-                {overview.recurringExpenses.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`flex items-center justify-between gap-3 py-3 ${
-                      !item.isActive ? "opacity-50" : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={item.isActive}
-                        disabled={busyId === item.id}
-                        onChange={() => handleToggleRecurring(item)}
-                        className="h-4 w-4 accent-emerald-500"
-                        title="Activar / desactivar gasto fijo"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium text-white">
-                            {item.name}
-                          </p>
-                          {item.isPendingThisMonth && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                              Pendiente este mes
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-400">
-                          Día de pago: {item.dayOfMonth} de cada mes
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-white">
-                        {formatMoney(item.amount, item.currency)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingRecurring(item);
-                          setRecurringOpen(true);
-                        }}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === item.id}
-                        onClick={() => handleDeleteRecurring(item)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <Link
+              href="/bills"
+              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/20"
+            >
+              Ir a Servicios y Pagos →
+            </Link>
           </section>
         </>
       )}
@@ -832,17 +780,6 @@ export default function GoalsPage() {
         accounts={accountsRes?.accounts ?? []}
         onClose={() => setMovementGoal(null)}
         onSuccess={(msg) => {
-          showToast(msg);
-          loadData();
-        }}
-      />
-
-      <RecurringExpenseModal
-        open={recurringOpen}
-        expenseToEdit={editingRecurring}
-        defaultCurrency={currency}
-        onClose={() => setRecurringOpen(false)}
-        onSaved={(msg) => {
           showToast(msg);
           loadData();
         }}

@@ -162,7 +162,7 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
       this.prisma.transaction.groupBy({
-        by: ['type', 'currency'],
+        by: ['type', 'currency', 'scope'],
         where,
         _sum: { amount: true },
       }),
@@ -172,6 +172,7 @@ export class TransactionsService {
     const expenseByCurrency: Record<Currency, number> = { BOB: 0, USD: 0 };
 
     for (const row of summaryRows) {
+      if (row.scope === TransactionScope.ADJUSTMENT) continue;
       const sum = toNumber(row._sum.amount);
       if (
         row.type === TransactionType.INCOME ||
@@ -271,7 +272,7 @@ export class TransactionsService {
       },
       ...(scopeFilter === 'PERSONAL'
         ? { scope: TransactionScope.PERSONAL }
-        : {}),
+        : { scope: { not: TransactionScope.ADJUSTMENT } }),
     };
 
     const [transactions, accounts] = await Promise.all([

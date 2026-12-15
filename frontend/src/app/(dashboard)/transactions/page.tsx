@@ -57,13 +57,14 @@ const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
 ];
 
 const SCOPE_OPTIONS: Array<{
-  value: "ALL" | "PERSONAL" | "RESALE" | "TRANSFER";
+  value: "ALL" | "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
   label: string;
 }> = [
   { value: "ALL", label: "Todos" },
   { value: "PERSONAL", label: "Personal" },
   { value: "RESALE", label: "Inventario" },
   { value: "TRANSFER", label: "Traspasos" },
+  { value: "ADJUSTMENT", label: "Ajustes" },
 ];
 
 export default function TransactionsPage() {
@@ -72,7 +73,9 @@ export default function TransactionsPage() {
   const [period, setPeriod] = useState<PeriodFilter>("month");
   const [customStart, setCustomStart] = useState(defaultRange.start);
   const [customEnd, setCustomEnd] = useState(defaultRange.end);
-  const [scope, setScope] = useState<"ALL" | "PERSONAL" | "RESALE" | "TRANSFER">("ALL");
+  const [scope, setScope] = useState<
+    "ALL" | "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT"
+  >("ALL");
   const [accountFilter, setAccountFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
@@ -695,10 +698,12 @@ export default function TransactionsPage() {
           <div className="divide-y divide-slate-800/80">
             {txRes.items.map((tx) => {
               const isTransfer = tx.type === "TRANSFER";
+              const isAdjustment = tx.scope === "ADJUSTMENT";
               const isIncome =
                 tx.type === "INCOME" || tx.type === "RESALE_SALE";
               const isEditable =
-                tx.type === "INCOME" || tx.type === "EXPENSE";
+                !isAdjustment &&
+                (tx.type === "INCOME" || tx.type === "EXPENSE");
               const isConfirming = confirmDeleteId === tx.id;
               const isBusy = busyId === tx.id;
 
@@ -762,6 +767,11 @@ export default function TransactionsPage() {
                             Traspaso
                           </span>
                         )}
+                        {isAdjustment && (
+                          <span className="rounded-md bg-slate-700/80 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                            Ajuste de saldo
+                          </span>
+                        )}
                         {tx.receiptUrl && (
                           <button
                             type="button"
@@ -797,11 +807,13 @@ export default function TransactionsPage() {
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <span
                       className={`text-sm font-bold ${
-                        isTransfer
-                          ? "text-sky-300"
-                          : isIncome
-                            ? "text-emerald-400"
-                            : "text-rose-400"
+                        isAdjustment
+                          ? "text-slate-300"
+                          : isTransfer
+                            ? "text-sky-300"
+                            : isIncome
+                              ? "text-emerald-400"
+                              : "text-rose-400"
                       }`}
                     >
                       {isTransfer ? "" : isIncome ? "+" : "-"}

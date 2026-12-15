@@ -305,11 +305,21 @@ export default function DashboardPage() {
                 {formatMoney(
                   goalsData.dailyBudget.dailySpendingLimit,
                   currency,
+                  privacyMode,
                 )}{" "}
                 <span className="text-xs font-normal text-slate-300">
                   · Gastado hoy:{" "}
-                  {formatMoney(goalsData.dailyBudget.spentToday, currency)}
+                  {formatMoney(
+                    goalsData.dailyBudget.spentToday,
+                    currency,
+                    privacyMode,
+                  )}
                 </span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Tu dinero disponible del mes (descontando servicios pendientes y
+                ahorro de metas) dividido entre los{" "}
+                {goalsData.dailyBudget.daysRemainingInMonth} días restantes.
               </p>
             </div>
           </div>
@@ -318,7 +328,7 @@ export default function DashboardPage() {
             href="/goals"
             className="inline-flex shrink-0 items-center justify-center rounded-lg border border-white/15 bg-slate-950/60 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-900"
           >
-            Ver objetivos y plan →
+            Ver fórmula y objetivos →
           </Link>
         </section>
       )}
@@ -415,6 +425,7 @@ export default function DashboardPage() {
             <div className="space-y-2.5">
               {recentTx.items.map((tx) => {
                 const isTransfer = tx.type === "TRANSFER";
+                const isAdjustment = tx.scope === "ADJUSTMENT";
                 const isIncome =
                   tx.type === "INCOME" || tx.type === "RESALE_SALE";
                 return (
@@ -456,9 +467,16 @@ export default function DashboardPage() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-white">
-                          {tx.description}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-sm font-medium text-white">
+                            {tx.description}
+                          </p>
+                          {isAdjustment && (
+                            <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
+                              Ajuste
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate text-xs text-slate-400">
                           {tx.account.name} · {formatDateTime(tx.date)}
                         </p>
@@ -483,11 +501,13 @@ export default function DashboardPage() {
                       )}
                       <span
                         className={`text-sm font-bold ${
-                          isTransfer
-                            ? "text-sky-300"
-                            : isIncome
-                              ? "text-emerald-400"
-                              : "text-rose-400"
+                          isAdjustment
+                            ? "text-slate-300"
+                            : isTransfer
+                              ? "text-sky-300"
+                              : isIncome
+                                ? "text-emerald-400"
+                                : "text-rose-400"
                         }`}
                       >
                         {isTransfer ? "" : isIncome ? "+" : "-"}

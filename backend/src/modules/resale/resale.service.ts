@@ -493,35 +493,55 @@ export class ResaleService {
       ? new Date(dto.purchaseDate)
       : new Date();
     const initialExtras = dto.initialExtraCosts ?? [];
+    const deductFromAccount = dto.deductFromAccount !== false;
+
+    if (deductFromAccount && !dto.purchaseAccountId) {
+      throw new BadRequestException('Selecciona la cuenta desde donde pagaste.');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const uniqueAccountIds = Array.from(
-        new Set([
-          dto.purchaseAccountId,
-          ...initialExtras.map((e) => e.accountId),
-        ]),
+        new Set(
+          [
+            ...(deductFromAccount && dto.purchaseAccountId
+              ? [dto.purchaseAccountId]
+              : []),
+            ...initialExtras.map((e) => e.accountId),
+          ].filter(Boolean),
+        ),
       );
 
-      const accounts = await tx.account.findMany({
-        where: { userId, id: { in: uniqueAccountIds } },
-      });
+      const accounts =
+        uniqueAccountIds.length > 0
+          ? await tx.account.findMany({
+              where: { userId, id: { in: uniqueAccountIds } },
+            })
+          : [];
 
       const accountMap = new Map(accounts.map((a) => [a.id, a]));
-      const purchaseAccount = accountMap.get(dto.purchaseAccountId);
+      const purchaseAccount =
+        deductFromAccount && dto.purchaseAccountId
+          ? accountMap.get(dto.purchaseAccountId)
+          : undefined;
 
-      if (!purchaseAccount) {
-        throw new NotFoundException('La cuenta de compra no existe.');
-      }
-      if (purchaseAccount.isArchived) {
-        throw new BadRequestException(
-          `La cuenta "${purchaseAccount.name}" está archivada.`,
-        );
+      if (deductFromAccount) {
+        if (!purchaseAccount) {
+          throw new NotFoundException('La cuenta de compra no existe.');
+        }
+        if (purchaseAccount.isArchived) {
+          throw new BadRequestException(
+            `La cuenta "${purchaseAccount.name}" está archivada.`,
+          );
+        }
       }
 
-      const itemCurrency = purchaseAccount.currency;
+      const itemCurrency =
+        purchaseAccount?.currency ?? dto.currency ?? Currency.BOB;
 
       const debitByAccount = new Map<string, Prisma.Decimal>();
-      debitByAccount.set(purchaseAccount.id, purchasePrice);
+      if (deductFromAccount && purchaseAccount) {
+        debitByAccount.set(purchaseAccount.id, purchasePrice);
+      }
 
       let extraCostsTotal = new Prisma.Decimal(0);
       for (const extra of initialExtras) {
@@ -585,21 +605,23 @@ export class ResaleService {
         },
       });
 
-      const qtySuffix = quantity > 1 ? ` (${quantity} unid.)` : '';
-      await tx.transaction.create({
-        data: {
-          userId,
-          type: TransactionType.RESALE_PURCHASE,
-          scope: TransactionScope.RESALE,
-          amount: purchasePrice,
-          currency: itemCurrency,
-          accountId: purchaseAccount.id,
-          resaleItemId: item.id,
-          description: `Compra inventario: ${cleanName}${qtySuffix}`,
-          notes: dto.source?.trim() || null,
-          date: purchaseDate,
-        },
-      });
+      if (deductFromAccount && purchaseAccount) {
+        const qtySuffix = quantity > 1 ? ` (${quantity} unid.)` : '';
+        await tx.transaction.create({
+          data: {
+            userId,
+            type: TransactionType.RESALE_PURCHASE,
+            scope: TransactionScope.RESALE,
+            amount: purchasePrice,
+            currency: itemCurrency,
+            accountId: purchaseAccount.id,
+            resaleItemId: item.id,
+            description: `Compra inventario: ${cleanName}${qtySuffix}`,
+            notes: dto.source?.trim() || null,
+            date: purchaseDate,
+          },
+        });
+      }
 
       for (const extra of initialExtras) {
         await tx.transaction.create({

@@ -21,6 +21,7 @@ import { ContributeGoalDto, WithdrawGoalDto } from './dto/goal-movement.dto';
 import { CreateGoalDto, UpdateGoalDto } from './dto/goal.dto';
 import {
   CreateRecurringExpenseDto,
+  PayRecurringExpenseDto,
   UpdateRecurringExpenseDto,
 } from './dto/recurring-expense.dto';
 import { GoalsService } from './goals.service';
@@ -97,18 +98,18 @@ export class GoalsController {
     return this.goalsService.removeGoal(user.id, id);
   }
 
-  // Recurring fixed expenses
+  // Recurring fixed & variable services/bills
   @Post('recurring')
-  @ApiOperation({ summary: 'Agregar gasto fijo mensual (internet, alquiler, plan móvil)' })
+  @ApiOperation({ summary: 'Agregar servicio o pago mensual (fijo o variable por consumo)' })
   createRecurring(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateRecurringExpenseDto,
   ) {
-    return this.goalsService.createRecurring(user.id, dto);
+    return this.goalsService.createRecurring(user.id, dto, user.timezone);
   }
 
   @Patch('recurring/:id')
-  @ApiOperation({ summary: 'Editar o activar/desactivar gasto fijo mensual' })
+  @ApiOperation({ summary: 'Editar o activar/desactivar servicio o pago mensual' })
   updateRecurring(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -117,8 +118,20 @@ export class GoalsController {
     return this.goalsService.updateRecurring(user.id, id, dto);
   }
 
+  @Post('recurring/:id/pay')
+  @ApiOperation({
+    summary: 'Registrar pago real de servicio (monto exacto + 1 o varios meses acumulados)',
+  })
+  payRecurring(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: PayRecurringExpenseDto,
+  ) {
+    return this.goalsService.payRecurring(user.id, id, dto, user.timezone);
+  }
+
   @Delete('recurring/:id')
-  @ApiOperation({ summary: 'Eliminar un gasto fijo mensual' })
+  @ApiOperation({ summary: 'Eliminar un servicio o gasto fijo mensual' })
   removeRecurring(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,

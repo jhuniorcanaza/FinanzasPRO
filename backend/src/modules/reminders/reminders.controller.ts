@@ -26,9 +26,9 @@ export class RemindersController {
   constructor(private readonly remindersService: RemindersService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar recordatorios y avisos pendientes' })
+  @ApiOperation({ summary: 'Listar recordatorios manuales y alertas automáticas de servicios y deudas' })
   findAll(@CurrentUser() user: AuthenticatedUser) {
-    return this.remindersService.findAll(user.id);
+    return this.remindersService.findAll(user.id, user.timezone);
   }
 
   @Post()

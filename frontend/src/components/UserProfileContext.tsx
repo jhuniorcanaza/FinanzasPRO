@@ -1,7 +1,11 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { ReminderItem, UserProfile } from "@/types/finance";
+import type {
+  AutoReminderAlert,
+  ReminderItem,
+  UserProfile,
+} from "@/types/finance";
 
 interface UserProfileContextValue {
   profile: UserProfile | null;
@@ -11,6 +15,7 @@ interface UserProfileContextValue {
   totalBalanceBob: number;
   totalBalanceUsd: number;
   dueReminders: ReminderItem[];
+  autoAlerts: AutoReminderAlert[];
   refreshProfile: () => Promise<void>;
   refreshShellStats: () => Promise<void>;
 }
@@ -23,6 +28,7 @@ export const UserProfileContext = createContext<UserProfileContextValue>({
   totalBalanceBob: 0,
   totalBalanceUsd: 0,
   dueReminders: [],
+  autoAlerts: [],
   refreshProfile: async () => {},
   refreshShellStats: async () => {},
 });

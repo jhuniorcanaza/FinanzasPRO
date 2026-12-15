@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   AccountType,
+  CategoryType,
   Currency,
   GoalStatus,
   Prisma,
@@ -12,13 +13,20 @@ import {
   TransactionType,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { getTimeZoneBoundaries } from '../../common/utils/timezone.util';
+import {
+  getTimeZoneBoundaries,
+  getWallClockParts,
+  wallClockToUtcDate,
+} from '../../common/utils/timezone.util';
 import { ContributeGoalDto, WithdrawGoalDto } from './dto/goal-movement.dto';
 import { CreateGoalDto, UpdateGoalDto } from './dto/goal.dto';
 import {
   CreateRecurringExpenseDto,
+  PayRecurringExpenseDto,
   UpdateRecurringExpenseDto,
 } from './dto/recurring-expense.dto';
+
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 
 function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   if (value === null || value === undefined) return 0;
@@ -27,6 +35,71 @@ function toNumber(value: Prisma.Decimal | number | null | undefined): number {
 
 function round2(n: number): number {
   return Number(n.toFixed(2));
+}
+
+function buildMonthlyDueDate(
+  year: number,
+  month1Based: number,
+  dayOfMonth: number,
+  timeZone = 'America/La_Paz',
+): Date {
+  const daysInMonth = new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+  const safeDay = Math.min(Math.max(1, dayOfMonth), daysInMonth);
+  return wallClockToUtcDate(year, month1Based, safeDay, 12, 0, 0, 0, timeZone);
+}
+
+function addMonthsPreservingDay(
+  baseDate: Date,
+  monthsToAdd: number,
+  dayOfMonth: number,
+  timeZone = 'America/La_Paz',
+): Date {
+  const p = getWallClockParts(baseDate, timeZone);
+  const totalMonths = p.year * 12 + (p.month - 1) + monthsToAdd;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (totalMonths % 12) + 1;
+  return buildMonthlyDueDate(targetYear, targetMonth, dayOfMonth, timeZone);
+}
+
+function computeBillMetrics(
+  dueDate: Date,
+  isActive: boolean,
+  localYear: number,
+  localMonth: number,
+  localDay: number,
+  timeZone: string,
+) {
+  const due = getWallClockParts(dueDate, timeZone);
+  const todayUtc = Date.UTC(localYear, localMonth - 1, localDay);
+  const dueUtc = Date.UTC(due.year, due.month - 1, due.day);
+  const daysUntilDue = Math.round((dueUtc - todayUtc) / 86_400_000);
+
+  const monthDiff = (localYear - due.year) * 12 + (localMonth - due.month);
+  // If due is in a future month (monthDiff < 0), 0 months pending for current month!
+  const unpaidMonthsCount = !isActive
+    ? 0
+    : monthDiff < 0
+      ? 0
+      : monthDiff + 1;
+
+  let billStatus: 'PAID_AHEAD' | 'UPCOMING' | 'DUE_SOON' | 'OVERDUE' =
+    'UPCOMING';
+  if (!isActive || unpaidMonthsCount === 0) {
+    billStatus = 'PAID_AHEAD';
+  } else if (daysUntilDue < 0) {
+    billStatus = 'OVERDUE';
+  } else if (daysUntilDue <= 3) {
+    billStatus = 'DUE_SOON';
+  } else {
+    billStatus = 'UPCOMING';
+  }
+
+  return {
+    daysUntilDue,
+    unpaidMonthsCount,
+    billStatus,
+    isPendingThisMonth: isActive && unpaidMonthsCount > 0,
+  };
 }
 
 @Injectable()
@@ -138,6 +211,9 @@ export class GoalsService {
   ) {
     const now = new Date();
     const {
+      timeZone: tz,
+      localYear,
+      localMonth,
       localDay,
       daysRemainingInMonth,
       startOfToday,
@@ -163,7 +239,7 @@ export class GoalsService {
         }),
         this.prisma.recurringExpense.findMany({
           where: { userId, currency },
-          orderBy: [{ isActive: 'desc' }, { dayOfMonth: 'asc' }],
+          orderBy: [{ isActive: 'desc' }, { nextDueDate: 'asc' }, { dayOfMonth: 'asc' }],
         }),
         this.prisma.account.findMany({
           where: {
@@ -194,15 +270,35 @@ export class GoalsService {
       (g) => g.status === GoalStatus.ACTIVE && g.remainingAmount > 0,
     );
 
-    const formattedRecurring = recurringExpenses.map((r) => ({
-      id: r.id,
-      name: r.name,
-      amount: toNumber(r.amount),
-      currency: r.currency,
-      dayOfMonth: r.dayOfMonth,
-      isActive: r.isActive,
-      isPendingThisMonth: r.isActive && r.dayOfMonth >= localDay,
-    }));
+    const formattedRecurring = recurringExpenses.map((r) => {
+      const amt = toNumber(r.amount);
+      const metrics = computeBillMetrics(
+        r.nextDueDate,
+        r.isActive,
+        localYear,
+        localMonth,
+        localDay,
+        tz,
+      );
+      return {
+        id: r.id,
+        name: r.name,
+        amount: amt,
+        billingType: (r.billingType === 'VARIABLE' ? 'VARIABLE' : 'FIXED') as
+          | 'FIXED'
+          | 'VARIABLE',
+        currency: r.currency,
+        dayOfMonth: r.dayOfMonth,
+        nextDueDate: r.nextDueDate,
+        lastPaidAt: r.lastPaidAt,
+        lastPaidAmount:
+          r.lastPaidAmount !== null ? toNumber(r.lastPaidAmount) : null,
+        notes: r.notes,
+        isActive: r.isActive,
+        ...metrics,
+        estimatedDueTotal: round2(amt * metrics.unpaidMonthsCount),
+      };
+    });
 
     const fixedExpensesMonthly = round2(
       formattedRecurring
@@ -212,7 +308,7 @@ export class GoalsService {
     const fixedExpensesRemaining = round2(
       formattedRecurring
         .filter((r) => r.isPendingThisMonth)
-        .reduce((sum, r) => sum + r.amount, 0),
+        .reduce((sum, r) => sum + r.estimatedDueTotal, 0),
     );
 
     const personalLiquidity = round2(
@@ -616,17 +712,30 @@ export class GoalsService {
   }
 
   // ==========================================
-  // GASTOS FIJOS RECURRENTES
+  // SERVICIOS Y GASTOS FIJOS / VARIABLES
   // ==========================================
 
-  async createRecurring(userId: string, dto: CreateRecurringExpenseDto) {
+  async createRecurring(
+    userId: string,
+    dto: CreateRecurringExpenseDto,
+    timeZone?: string,
+  ) {
+    const tz = getTimeZoneBoundaries(timeZone);
+    const dayOfMonth = dto.dayOfMonth ?? 5;
+    const nextDueDate = dto.nextDueDate
+      ? new Date(dto.nextDueDate)
+      : buildMonthlyDueDate(tz.localYear, tz.localMonth, dayOfMonth, tz.timeZone);
+
     const created = await this.prisma.recurringExpense.create({
       data: {
         userId,
         name: dto.name.trim(),
         amount: new Prisma.Decimal(dto.amount),
+        billingType: dto.billingType ?? 'FIXED',
         currency: dto.currency ?? Currency.BOB,
-        dayOfMonth: dto.dayOfMonth ?? 1,
+        dayOfMonth,
+        nextDueDate,
+        notes: dto.notes?.trim() || null,
         categoryId: dto.categoryId ?? null,
         accountId: dto.accountId ?? null,
         isActive: true,
@@ -636,6 +745,10 @@ export class GoalsService {
     return {
       ...created,
       amount: toNumber(created.amount),
+      lastPaidAmount:
+        created.lastPaidAmount !== null
+          ? toNumber(created.lastPaidAmount)
+          : null,
     };
   }
 
@@ -648,7 +761,7 @@ export class GoalsService {
       where: { id, userId },
     });
     if (!existing) {
-      throw new NotFoundException('Gasto fijo no encontrado.');
+      throw new NotFoundException('Servicio / gasto fijo no encontrado.');
     }
 
     const updated = await this.prisma.recurringExpense.update({
@@ -658,7 +771,16 @@ export class GoalsService {
         ...(dto.amount !== undefined
           ? { amount: new Prisma.Decimal(dto.amount) }
           : {}),
+        ...(dto.billingType !== undefined
+          ? { billingType: dto.billingType }
+          : {}),
         ...(dto.dayOfMonth !== undefined ? { dayOfMonth: dto.dayOfMonth } : {}),
+        ...(dto.nextDueDate !== undefined
+          ? { nextDueDate: new Date(dto.nextDueDate) }
+          : {}),
+        ...(dto.notes !== undefined
+          ? { notes: dto.notes ? dto.notes.trim() : null }
+          : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
@@ -666,7 +788,138 @@ export class GoalsService {
     return {
       ...updated,
       amount: toNumber(updated.amount),
+      lastPaidAmount:
+        updated.lastPaidAmount !== null
+          ? toNumber(updated.lastPaidAmount)
+          : null,
     };
+  }
+
+  async payRecurring(
+    userId: string,
+    id: string,
+    dto: PayRecurringExpenseDto,
+    timeZone?: string,
+  ) {
+    const monthsCovered = dto.monthsCovered ?? 1;
+    const paidAmount = new Prisma.Decimal(dto.amount);
+    const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
+    const tz = getTimeZoneBoundaries(timeZone, paidAt);
+
+    let safeReceiptUrl: string | null = null;
+    if (dto.receiptUrl?.trim()) {
+      const trimmed = dto.receiptUrl.trim();
+      if (trimmed.includes('..') || !trimmed.startsWith(`${userId}/`)) {
+        throw new BadRequestException('Ruta de comprobante inválida.');
+      }
+      safeReceiptUrl = trimmed;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const [bill, account] = await Promise.all([
+        tx.recurringExpense.findFirst({ where: { id, userId } }),
+        tx.account.findFirst({ where: { id: dto.accountId, userId } }),
+      ]);
+
+      if (!bill) {
+        throw new NotFoundException('Servicio o pago fijo no encontrado.');
+      }
+      if (!account) {
+        throw new NotFoundException('La cuenta seleccionada no existe.');
+      }
+      if (account.isArchived) {
+        throw new BadRequestException('La cuenta seleccionada está archivada.');
+      }
+      if (account.currency !== bill.currency) {
+        throw new BadRequestException(
+          `El servicio está en ${bill.currency}, selecciona una cuenta en ${bill.currency}.`,
+        );
+      }
+      if (
+        account.type !== AccountType.CREDIT_CARD &&
+        account.currentBalance.lt(paidAmount)
+      ) {
+        throw new BadRequestException(
+          `Saldo insuficiente en "${account.name}". Disponible: ${toNumber(account.currentBalance)} ${account.currency}.`,
+        );
+      }
+
+      // Resolve category (explicit -> saved on bill -> user's "Servicios" expense category)
+      let resolvedCategoryId = dto.categoryId ?? bill.categoryId ?? null;
+      if (!resolvedCategoryId) {
+        const servicesCat = await tx.category.findFirst({
+          where: {
+            userId,
+            type: CategoryType.EXPENSE,
+            name: { in: ['Servicios', 'Casa', 'Otros Gastos'] },
+          },
+          orderBy: { name: 'desc' },
+          select: { id: true },
+        });
+        resolvedCategoryId = servicesCat?.id ?? null;
+      }
+
+      // Advance nextDueDate by monthsCovered from the current unpaid due date
+      const nextDueDate = addMonthsPreservingDay(
+        bill.nextDueDate,
+        monthsCovered,
+        bill.dayOfMonth,
+        tz.timeZone,
+      );
+
+      const monthsTag =
+        monthsCovered > 1 ? ` (${monthsCovered} meses)` : '';
+
+      const [, transaction, updatedBill] = await Promise.all([
+        tx.account.update({
+          where: { id: account.id },
+          data: { currentBalance: { decrement: paidAmount } },
+        }),
+        tx.transaction.create({
+          data: {
+            userId,
+            type: TransactionType.EXPENSE,
+            scope: TransactionScope.PERSONAL,
+            amount: paidAmount,
+            currency: bill.currency,
+            accountId: account.id,
+            categoryId: resolvedCategoryId,
+            description: `Pago ${bill.name}${monthsTag}`,
+            notes:
+              dto.notes?.trim() ||
+              (bill.billingType === 'VARIABLE'
+                ? `Consumo real pagado (estimado ${toNumber(bill.amount)} ${bill.currency}/mes)`
+                : null),
+            receiptUrl: safeReceiptUrl,
+            date: paidAt,
+          },
+        }),
+        tx.recurringExpense.update({
+          where: { id: bill.id },
+          data: {
+            nextDueDate,
+            lastPaidAt: paidAt,
+            lastPaidAmount: paidAmount,
+            accountId: account.id,
+            ...(resolvedCategoryId ? { categoryId: resolvedCategoryId } : {}),
+          },
+        }),
+      ]);
+
+      return {
+        bill: {
+          ...updatedBill,
+          amount: toNumber(updatedBill.amount),
+          lastPaidAmount:
+            updatedBill.lastPaidAmount !== null
+              ? toNumber(updatedBill.lastPaidAmount)
+              : null,
+        },
+        transactionId: transaction.id,
+        paidAmount: toNumber(paidAmount),
+        monthsCovered,
+      };
+    }, TX_OPTIONS);
   }
 
   async removeRecurring(userId: string, id: string) {

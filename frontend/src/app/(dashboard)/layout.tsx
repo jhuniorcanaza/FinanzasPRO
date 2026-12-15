@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  ArrowRight,
   Bell,
   Check,
   Crown,
@@ -20,6 +22,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Receipt,
   Settings,
   Share2,
   Shield,
@@ -44,6 +47,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type {
   AccountsResponse,
+  AutoReminderAlert,
   CategoryItem,
   ReminderItem,
   RemindersResponse,
@@ -56,7 +60,8 @@ const BASE_NAV_ITEMS = [
   { href: "/transactions", label: "Movimientos", icon: ArrowLeftRight },
   { href: "/categories", label: "Categorías", icon: LayoutGrid },
   { href: "/resale", label: "Inventario", icon: Package, requiresResale: true },
-  { href: "/goals", label: "Objetivos y Fijos", icon: Target },
+  { href: "/goals", label: "Objetivos", icon: Target },
+  { href: "/bills", label: "Servicios y Fijos", icon: Receipt, showBillsBadge: true },
   { href: "/debts", label: "Deudas", icon: HandCoins },
   { href: "/reminders", label: "Recordatorios", icon: Bell, showDueBadge: true },
   { href: "/upgrade", label: "Mejorar a PRO", icon: Crown, freeOnly: true },
@@ -82,6 +87,7 @@ export default function DashboardLayout({
   );
   const [categoriesCache, setCategoriesCache] = useState<CategoryItem[]>([]);
   const [dueReminders, setDueReminders] = useState<ReminderItem[]>([]);
+  const [autoAlerts, setAutoAlerts] = useState<AutoReminderAlert[]>([]);
 
   // UI overlays
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -122,21 +128,36 @@ export default function DashboardLayout({
     });
   }, []);
 
-  const triggerBrowserNotifications = useCallback((dueList: ReminderItem[]) => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    if (Notification.permission !== "granted") return;
+  const triggerBrowserNotifications = useCallback(
+    (dueList: ReminderItem[], autoList: AutoReminderAlert[] = []) => {
+      if (typeof window === "undefined" || !("Notification" in window)) return;
+      if (Notification.permission !== "granted") return;
 
-    for (const r of dueList) {
-      if (notifiedIdsRef.current.has(r.id)) continue;
-      notifiedIdsRef.current.add(r.id);
-      try {
-        new Notification(`Finly: ${r.title}`, {
-          body: r.notes || "Tienes un recordatorio financiero pendiente.",
-          icon: "/icon-192.png",
-        });
-      } catch {}
-    }
-  }, []);
+      for (const r of dueList) {
+        if (notifiedIdsRef.current.has(r.id)) continue;
+        notifiedIdsRef.current.add(r.id);
+        try {
+          new Notification(`Finly: ${r.title}`, {
+            body: r.notes || "Tienes un recordatorio financiero pendiente.",
+            icon: "/icon-192.png",
+          });
+        } catch {}
+      }
+
+      for (const alert of autoList) {
+        const key = `auto:${alert.id}`;
+        if (notifiedIdsRef.current.has(key)) continue;
+        notifiedIdsRef.current.add(key);
+        try {
+          new Notification(`Finly: ${alert.title}`, {
+            body: `${alert.subtitle} · ${formatMoney(alert.amount, alert.currency)}`,
+            icon: "/icon-192.png",
+          });
+        } catch {}
+      }
+    },
+    [],
+  );
 
   const refreshShellStats = useCallback(async () => {
     try {
@@ -148,8 +169,10 @@ export default function DashboardLayout({
       setTotalBalanceBob(accs.summary.totalsByCurrency.BOB ?? 0);
       setTotalBalanceUsd(accs.summary.totalsByCurrency.USD ?? 0);
       const due = reminders.items.filter((item) => item.isDue);
+      const auto = reminders.autoAlerts ?? [];
       setDueReminders(due);
-      triggerBrowserNotifications(due);
+      setAutoAlerts(auto);
+      triggerBrowserNotifications(due, auto);
     } catch {}
   }, [triggerBrowserNotifications]);
 
@@ -192,14 +215,16 @@ export default function DashboardLayout({
     }
   }, [profile, pathname, router]);
 
-  // Poll due reminders every 90s while app is open
+  // Poll due reminders & automatic bills/debts alerts every 90s while app is open
   useEffect(() => {
     const timer = window.setInterval(() => {
       apiFetch<RemindersResponse>("/reminders", { forceRefresh: true })
         .then((res) => {
           const due = res.items.filter((r) => r.isDue);
+          const auto = res.autoAlerts ?? [];
           setDueReminders(due);
-          triggerBrowserNotifications(due);
+          setAutoAlerts(auto);
+          triggerBrowserNotifications(due, auto);
         })
         .catch(() => {});
     }, 90_000);
@@ -235,6 +260,7 @@ export default function DashboardLayout({
           prefetchApi(`/resale?status=ALL&currency=${cur}`);
           break;
         case "/goals":
+        case "/bills":
           prefetchApi(`/goals?currency=${cur}`);
           prefetchApi("/accounts");
           break;
@@ -327,6 +353,9 @@ export default function DashboardLayout({
     router.push("/login");
     router.refresh();
   }
+
+  const totalAlertsCount = dueReminders.length + autoAlerts.length;
+  const billsAlertCount = autoAlerts.filter((a) => a.kind === "BILL").length;
 
   const visibleNav = BASE_NAV_ITEMS.filter((item) => {
     if (item.adminOnly && profile?.role !== "ADMIN") return false;
@@ -463,9 +492,14 @@ export default function DashboardLayout({
                   <Icon className="h-4 w-4" />
                   {item.label}
                 </span>
-                {item.showDueBadge && dueReminders.length > 0 && (
+                {item.showDueBadge && totalAlertsCount > 0 && (
                   <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {dueReminders.length}
+                    {totalAlertsCount}
+                  </span>
+                )}
+                {item.showBillsBadge && billsAlertCount > 0 && (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                    {billsAlertCount}
                   </span>
                 )}
               </Link>
@@ -539,6 +573,7 @@ export default function DashboardLayout({
         totalBalanceBob,
         totalBalanceUsd,
         dueReminders,
+        autoAlerts,
         refreshProfile,
         refreshShellStats,
       }}
@@ -634,9 +669,9 @@ export default function DashboardLayout({
                 aria-label="Notificaciones y recordatorios"
               >
                 <Bell className="h-4 w-4" />
-                {dueReminders.length > 0 && (
+                {totalAlertsCount > 0 && (
                   <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-                    {dueReminders.length}
+                    {totalAlertsCount}
                   </span>
                 )}
               </button>
@@ -659,25 +694,69 @@ export default function DashboardLayout({
 
               {/* Notification Bell Popover (mobile full-width safe margins + desktop dropdown) */}
               {bellOpen && (
-                <div className="fixed top-16 right-3 left-3 z-40 rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl sm:absolute sm:top-12 sm:right-0 sm:left-auto sm:w-80">
+                <div className="fixed top-16 right-3 left-3 z-40 max-h-[75dvh] overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-4 shadow-2xl sm:absolute sm:top-12 sm:right-0 sm:left-auto sm:w-96">
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-xs font-bold text-white">
-                      Avisos pendientes ({dueReminders.length})
+                      Avisos y vencimientos ({totalAlertsCount})
                     </h3>
                     <Link
                       href="/reminders"
+                      onClick={() => setBellOpen(false)}
                       className="text-[11px] font-medium text-emerald-400 hover:underline"
                     >
                       Ver todos →
                     </Link>
                   </div>
 
-                  {dueReminders.length === 0 ? (
+                  {totalAlertsCount === 0 ? (
                     <p className="py-4 text-center text-xs text-slate-400">
-                      No tienes recordatorios pendientes en este momento.
+                      Todo al día. No tienes pagos vencidos ni recordatorios
+                      pendientes ahora.
                     </p>
                   ) : (
                     <div className="space-y-2">
+                      {autoAlerts.map((alert) => (
+                        <Link
+                          key={alert.id}
+                          href={alert.href}
+                          onClick={() => setBellOpen(false)}
+                          className={`flex items-start justify-between gap-2.5 rounded-xl border p-2.5 transition ${
+                            alert.isOverdue
+                              ? "border-rose-500/35 bg-rose-500/10 hover:border-rose-400/60"
+                              : "border-amber-500/35 bg-amber-500/10 hover:border-amber-400/60"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <AlertTriangle
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  alert.isOverdue
+                                    ? "text-rose-400"
+                                    : "text-amber-400"
+                                }`}
+                              />
+                              <p className="truncate text-xs font-semibold text-white">
+                                {alert.title}
+                              </p>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-slate-300">
+                              {alert.subtitle}
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-semibold text-emerald-400">
+                              {formatMoney(
+                                alert.amount,
+                                alert.currency,
+                                privacyMode,
+                              )}
+                            </p>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-900/70 px-2 py-1 text-[10px] font-semibold text-slate-200">
+                            Ir
+                            <ArrowRight className="h-3 w-3" />
+                          </span>
+                        </Link>
+                      ))}
+
                       {dueReminders.map((r) => (
                         <div
                           key={r.id}

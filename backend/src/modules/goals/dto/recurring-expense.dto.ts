@@ -3,7 +3,9 @@ import { Currency } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -19,12 +21,12 @@ import {
 export class CreateRecurringExpenseDto {
   @ApiProperty({ example: 'Internet Hogar' })
   @IsString()
-  @IsNotEmpty({ message: 'El nombre del gasto fijo es obligatorio.' })
+  @IsNotEmpty({ message: 'El nombre del servicio o gasto fijo es obligatorio.' })
   @MinLength(2)
   @MaxLength(60)
   name: string;
 
-  @ApiProperty({ example: 180 })
+  @ApiProperty({ example: 180, description: 'Monto fijo o monto promedio estimado (para servicios variables como luz/gas)' })
   @Type(() => Number)
   @IsNumber(
     { maxDecimalPlaces: 2 },
@@ -32,6 +34,13 @@ export class CreateRecurringExpenseDto {
   )
   @Min(0.01, { message: 'El monto debe ser mayor a 0.' })
   amount: number;
+
+  @ApiPropertyOptional({ enum: ['FIXED', 'VARIABLE'], default: 'FIXED' })
+  @IsOptional()
+  @IsIn(['FIXED', 'VARIABLE'], {
+    message: 'El tipo de tarifa debe ser FIXED (fijo) o VARIABLE (consumo).',
+  })
+  billingType?: 'FIXED' | 'VARIABLE';
 
   @ApiPropertyOptional({ enum: Currency, default: Currency.BOB })
   @IsOptional()
@@ -45,6 +54,19 @@ export class CreateRecurringExpenseDto {
   @Min(1, { message: 'El día del mes debe estar entre 1 y 31.' })
   @Max(31, { message: 'El día del mes debe estar entre 1 y 31.' })
   dayOfMonth?: number;
+
+  @ApiPropertyOptional({
+    description: 'Próxima fecha de vencimiento (útil si ya tienes 1 o 2 meses atrasados)',
+  })
+  @IsOptional()
+  @IsDateString({}, { message: 'Fecha de vencimiento inválida.' })
+  nextDueDate?: string;
+
+  @ApiPropertyOptional({ example: 'Código cliente / medidor 123456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  notes?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -72,6 +94,11 @@ export class UpdateRecurringExpenseDto {
   @Min(0.01)
   amount?: number;
 
+  @ApiPropertyOptional({ enum: ['FIXED', 'VARIABLE'] })
+  @IsOptional()
+  @IsIn(['FIXED', 'VARIABLE'])
+  billingType?: 'FIXED' | 'VARIABLE';
+
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)
@@ -82,6 +109,69 @@ export class UpdateRecurringExpenseDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsDateString()
+  nextDueDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  notes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class PayRecurringExpenseDto {
+  @ApiProperty({
+    example: 142.5,
+    description: 'Monto EXACTO pagado (puede variar del estimado o sumar 2 meses juntos)',
+  })
+  @Type(() => Number)
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'El monto pagado debe ser válido (máx. 2 decimales).' },
+  )
+  @Min(0.01, { message: 'El monto pagado debe ser mayor a 0.' })
+  amount: number;
+
+  @ApiProperty({ description: 'UUID de la cuenta o banco desde donde pagaste' })
+  @IsUUID('4', { message: 'Selecciona la cuenta con la que pagaste.' })
+  accountId: string;
+
+  @ApiPropertyOptional({
+    example: 1,
+    default: 1,
+    description: 'Cantidad de meses que cubre este pago (ej. 2 si pagaste 2 meses acumulados juntos)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  monthsCovered?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  categoryId?: string;
+
+  @ApiPropertyOptional({ example: 'Factura octubre + noviembre' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(250)
+  notes?: string;
+
+  @ApiPropertyOptional({ description: 'Ruta privada del comprobante QR en Supabase Storage' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  receiptUrl?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  paidAt?: string;
 }

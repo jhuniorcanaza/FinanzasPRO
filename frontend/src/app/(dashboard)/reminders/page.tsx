@@ -1,21 +1,26 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowRight,
   Bell,
   BellRing,
   CalendarClock,
   Check,
   CheckCircle2,
+  HandCoins,
   Loader2,
   Plus,
+  Receipt,
   Repeat,
   Trash2,
   X,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getCachedApi } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import type {
   ReminderItem,
   ReminderRepeat,
@@ -38,7 +43,7 @@ function defaultDateTimeInput(): string {
 }
 
 export default function RemindersPage() {
-  const { refreshShellStats } = useUserProfile();
+  const { privacyMode, refreshShellStats } = useUserProfile();
   const [data, setData] = useState<RemindersResponse | null>(() =>
     getCachedApi<RemindersResponse>("/reminders"),
   );
@@ -276,6 +281,129 @@ export default function RemindersPage() {
           {error}
         </div>
       )}
+
+      {/* Automatic Alerts from Basic Services & Debts/Loans */}
+      {!loading && (
+        <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                Alertas automáticas de servicios y deudas
+              </h2>
+              <p className="text-xs text-slate-400">
+                Finly te avisa automáticamente 3 días antes de cada factura de{" "}
+                <Link href="/bills" className="text-emerald-400 hover:underline">
+                  Servicios y Fijos
+                </Link>{" "}
+                o vencimiento de{" "}
+                <Link href="/debts" className="text-emerald-400 hover:underline">
+                  Deudas y Préstamos
+                </Link>
+                , y si alguno ya se atrasó.
+              </p>
+            </div>
+            {(data?.autoAlerts?.length ?? 0) > 0 && (
+              <span className="rounded-full bg-rose-500/15 px-2.5 py-1 text-xs font-bold text-rose-300">
+                {data?.autoAlerts?.length}{" "}
+                {data?.autoAlerts?.length === 1 ? "aviso activo" : "avisos activos"}
+              </span>
+            )}
+          </div>
+
+          {!data?.autoAlerts || data.autoAlerts.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-3 text-xs text-emerald-300">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                Todo al día: no tienes servicios básicos ni deudas por vencer en
+                los próximos 3 días.
+              </span>
+              <div className="flex gap-3">
+                <Link href="/bills" className="font-semibold hover:underline">
+                  Ver servicios →
+                </Link>
+                <Link href="/debts" className="font-semibold hover:underline">
+                  Ver deudas →
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {data.autoAlerts.map((alert) => {
+                const isBill = alert.kind === "BILL";
+                return (
+                  <div
+                    key={alert.id}
+                    className={`flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                      alert.isOverdue
+                        ? "border-rose-500/45 bg-rose-500/10"
+                        : "border-amber-500/45 bg-amber-500/10"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                          alert.isOverdue
+                            ? "bg-rose-500/20 text-rose-300"
+                            : "bg-amber-500/20 text-amber-300"
+                        }`}
+                      >
+                        {isBill ? (
+                          <Receipt className="h-4 w-4" />
+                        ) : (
+                          <HandCoins className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-bold text-white">
+                            {alert.title}
+                          </p>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              alert.isOverdue
+                                ? "bg-rose-500/20 text-rose-300"
+                                : "bg-amber-400/20 text-amber-300"
+                            }`}
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            {alert.isOverdue ? "Vencido" : "Próximo"}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-300">
+                          {alert.subtitle}
+                        </p>
+                        <p className="mt-0.5 text-xs font-bold text-white">
+                          Monto:{" "}
+                          {formatMoney(
+                            alert.amount,
+                            alert.currency,
+                            privacyMode,
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Link
+                      href={alert.href}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+                    >
+                      {isBill ? "Ir a pagar" : "Ir a deudas"}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Manual Reminders Header */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold text-slate-200">
+          Mis recordatorios personalizados
+        </h2>
+      </div>
 
       {/* Reminders List (inspired by user's screenshot 4) */}
       {loading ? (

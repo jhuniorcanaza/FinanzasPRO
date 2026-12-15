@@ -237,7 +237,7 @@ export function CategoryBudgetsCard({
                 />
               </div>
 
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                 <span className="font-medium text-slate-300">
                   Gastado:{" "}
                   {formatMoney(cat.spentThisMonth, cat.budgetCurrency, privacyMode)}

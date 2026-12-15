@@ -56,6 +56,7 @@ const SCOPE_LABELS: Record<string, string> = {
   PERSONAL: "Personal",
   RESALE: "Inventario",
   TRANSFER: "Traspaso",
+  ADJUSTMENT: "Ajuste de saldo",
 };
 
 const RESALE_STATUS_LABELS: Record<string, string> = {

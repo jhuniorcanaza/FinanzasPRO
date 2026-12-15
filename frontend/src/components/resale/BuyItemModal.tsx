@@ -1,11 +1,11 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
-import { ImagePlus, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ImagePlus, Info, Loader2, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { uploadResalePhoto } from "@/lib/storage";
-import type { AccountItem, ResaleItem } from "@/types/finance";
+import type { AccountItem, Currency, ResaleItem } from "@/types/finance";
 
 interface BuyItemModalProps {
   open: boolean;
@@ -42,7 +42,9 @@ export function BuyItemModal({
   );
   const [quantity, setQuantity] = useState("1");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [deductFromAccount, setDeductFromAccount] = useState(true);
   const [purchaseAccountId, setPurchaseAccountId] = useState("");
+  const [manualCurrency, setManualCurrency] = useState<Currency>("BOB");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -73,7 +75,9 @@ export function BuyItemModal({
       setStatus("IN_STOCK");
       setQuantity("1");
       setPurchasePrice("");
+      setDeductFromAccount(true);
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
+      setManualCurrency(activeAccounts[0]?.currency ?? "BOB");
       setDescription("");
       setNotes("");
       setImageUrl(null);
@@ -84,6 +88,9 @@ export function BuyItemModal({
   const purchaseAccount = activeAccounts.find(
     (a) => a.id === purchaseAccountId,
   );
+  const effectiveCurrency: Currency = deductFromAccount
+    ? purchaseAccount?.currency ?? "BOB"
+    : manualCurrency;
   const sameCurrencyAccounts = useMemo(
     () =>
       activeAccounts.filter(
@@ -94,10 +101,12 @@ export function BuyItemModal({
 
   const numericQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
   const numericPrice = Number(purchasePrice);
-  const extraSum = extraCosts.reduce((sum, item) => {
-    const n = Number(item.amount);
-    return sum + (Number.isFinite(n) && n > 0 ? n : 0);
-  }, 0);
+  const extraSum = deductFromAccount
+    ? extraCosts.reduce((sum, item) => {
+        const n = Number(item.amount);
+        return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+      }, 0)
+    : 0;
   const totalInvestedPreview =
     (Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0) +
     extraSum;
@@ -183,7 +192,7 @@ export function BuyItemModal({
         });
         onSaved(`Equipo "${name.trim()}" actualizado.`);
       } else {
-        if (!purchaseAccountId) {
+        if (deductFromAccount && !purchaseAccountId) {
           setError("Selecciona la cuenta desde donde pagaste.");
           return;
         }
@@ -196,13 +205,15 @@ export function BuyItemModal({
           return;
         }
 
-        const cleanedExtras = extraCosts
-          .filter((row) => Number(row.amount) > 0)
-          .map((row) => ({
-            description: row.description.trim() || "Costo extra",
-            amount: Number(Number(row.amount).toFixed(2)),
-            accountId: row.accountId,
-          }));
+        const cleanedExtras = deductFromAccount
+          ? extraCosts
+              .filter((row) => Number(row.amount) > 0)
+              .map((row) => ({
+                description: row.description.trim() || "Costo extra",
+                amount: Number(Number(row.amount).toFixed(2)),
+                accountId: row.accountId,
+              }))
+          : [];
 
         await apiFetch("/resale", {
           method: "POST",
@@ -212,7 +223,10 @@ export function BuyItemModal({
             status,
             quantity: numericQuantity,
             purchasePrice: Number(numericPrice.toFixed(2)),
-            purchaseAccountId,
+            deductFromAccount,
+            ...(deductFromAccount
+              ? { purchaseAccountId }
+              : { currency: manualCurrency }),
             ...(description.trim() ? { description: description.trim() } : {}),
             ...(notes.trim() ? { notes: notes.trim() } : {}),
             ...(imageUrl ? { imageUrl } : {}),
@@ -222,9 +236,11 @@ export function BuyItemModal({
           }),
         });
         onSaved(
-          numericQuantity > 1
-            ? `Lote de ${numericQuantity}x "${name.trim()}" registrado (${formatMoney(unitTotalPreview, purchaseAccount?.currency || "BOB")} c/u).`
-            : `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
+          !deductFromAccount
+            ? `Stock previo "${name.trim()}" registrado (${numericQuantity}x · ${formatMoney(unitPricePreview, effectiveCurrency)} c/u) sin descontar tus cuentas.`
+            : numericQuantity > 1
+              ? `Lote de ${numericQuantity}x "${name.trim()}" registrado (${formatMoney(unitTotalPreview, effectiveCurrency)} c/u).`
+              : `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
         );
       }
       onClose();
@@ -348,6 +364,31 @@ export function BuyItemModal({
 
           {!isEditing && (
             <>
+              {/* Existing Stock Toggle */}
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 transition hover:border-emerald-500/40">
+                <input
+                  type="checkbox"
+                  checked={!deductFromAccount}
+                  onChange={(e) => {
+                    const alreadyOwned = e.target.checked;
+                    setDeductFromAccount(!alreadyOwned);
+                    if (alreadyOwned) setExtraCosts([]);
+                  }}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-emerald-500"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">
+                    Ya tenía este stock comprado anteriormente (no descontar de
+                    mis cuentas hoy)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Úsalo si ya pagaste este producto antes de usar Finly. Así
+                    tu banco no se descuadra y cuando lo vendas igual
+                    calcularemos tu ganancia exacta.
+                  </p>
+                </div>
+              </label>
+
               <div className="grid gap-3 sm:grid-cols-12">
                 <div className="sm:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-slate-300">
@@ -369,8 +410,8 @@ export function BuyItemModal({
                 <div className="sm:col-span-4">
                   <label className="mb-1 block text-xs font-medium text-slate-300">
                     {numericQuantity > 1
-                      ? `Total pagado (${purchaseAccount?.currency === "USD" ? "USD" : "Bs"})`
-                      : `Precio de compra (${purchaseAccount?.currency === "USD" ? "USD" : "Bs"})`}
+                      ? `Costo total (${effectiveCurrency === "USD" ? "USD" : "Bs"})`
+                      : `Precio de compra (${effectiveCurrency === "USD" ? "USD" : "Bs"})`}
                   </label>
                   <input
                     type="number"
@@ -384,40 +425,70 @@ export function BuyItemModal({
                   />
                 </div>
 
-                <div className="sm:col-span-5">
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Pagado desde (Cuenta / Banco)
-                  </label>
-                  <select
-                    value={purchaseAccountId}
-                    required
-                    onChange={(e) => {
-                      setPurchaseAccountId(e.target.value);
-                      setExtraCosts([]);
-                    }}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                  >
-                    {activeAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {deductFromAccount ? (
+                  <div className="sm:col-span-5">
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      Pagado desde (Cuenta / Banco)
+                    </label>
+                    <select
+                      value={purchaseAccountId}
+                      required
+                      onChange={(e) => {
+                        setPurchaseAccountId(e.target.value);
+                        setExtraCosts([]);
+                      }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                    >
+                      {activeAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="sm:col-span-5">
+                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                      Moneda del costo
+                    </label>
+                    <select
+                      value={manualCurrency}
+                      onChange={(e) =>
+                        setManualCurrency(e.target.value as Currency)
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                    >
+                      <option value="BOB">Bolivianos (Bs)</option>
+                      <option value="USD">Dólares (USD)</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
-              {numericQuantity > 1 && unitPricePreview > 0 && purchaseAccount && (
+              {!deductFromAccount && (
+                <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>
+                    Se registrará solo como inventario existente: no se
+                    descontará dinero de tus bancos ni aparecerá como gasto o
+                    ingreso en tu Resumen.
+                  </span>
+                </div>
+              )}
+
+              {numericQuantity > 1 && unitPricePreview > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs">
                   <span className="text-sky-200">
                     Lote de <strong>{numericQuantity} unidades</strong> · podrás venderlas de a 1 o por partes a distintos precios.
                   </span>
                   <span className="font-bold text-sky-300">
-                    {formatMoney(unitPricePreview, purchaseAccount.currency)} c/u
+                    {formatMoney(unitPricePreview, effectiveCurrency)} c/u
                   </span>
                 </div>
               )}
 
-              {/* Initial extra costs (e.g. pasajes in Efectivo) */}
+              {/* Initial extra costs (only when deducting a new purchase from accounts) */}
+              {deductFromAccount && (
               <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -510,6 +581,7 @@ export function BuyItemModal({
                   </div>
                 )}
               </div>
+              )}
             </>
           )}
 
@@ -571,7 +643,9 @@ export function BuyItemModal({
                 ? "Guardando..."
                 : isEditing
                   ? "Guardar cambios"
-                  : "Registrar compra"}
+                  : deductFromAccount
+                    ? "Registrar compra"
+                    : "Guardar en inventario"}
             </button>
           </div>
         </form>

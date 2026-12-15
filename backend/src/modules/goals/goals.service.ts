@@ -457,32 +457,90 @@ export class GoalsService {
   async createGoal(userId: string, dto: CreateGoalDto) {
     const targetAmount = new Prisma.Decimal(dto.targetAmount);
     const currentAmount = new Prisma.Decimal(dto.currentAmount ?? 0);
+    const currency = dto.currency ?? Currency.BOB;
     const status = currentAmount.gte(targetAmount)
       ? GoalStatus.COMPLETED
       : GoalStatus.ACTIVE;
+    const shouldDeduct = Boolean(dto.deductFromAccount && currentAmount.gt(0));
 
-    const created = await this.prisma.goal.create({
-      data: {
-        userId,
-        name: dto.name.trim(),
-        targetAmount,
-        currentAmount,
-        currency: dto.currency ?? Currency.BOB,
-        targetDate: new Date(dto.targetDate),
-        status,
-        priority: dto.priority ?? 1,
-        icon: dto.icon ?? 'target',
-        color: dto.color ?? '#3b82f6',
-      },
-      include: {
-        transactions: {
-          include: {
-            account: {
-              select: { id: true, name: true, currency: true, color: true },
+    const created = await this.prisma.$transaction(async (tx) => {
+      if (shouldDeduct) {
+        if (!dto.accountId) {
+          throw new BadRequestException(
+            'Selecciona la cuenta desde donde apartarás el ahorro inicial.',
+          );
+        }
+        const account = await tx.account.findFirst({
+          where: { id: dto.accountId, userId },
+        });
+        if (!account) {
+          throw new NotFoundException('Cuenta no encontrada.');
+        }
+        if (account.isArchived) {
+          throw new BadRequestException('No puedes usar una cuenta archivada.');
+        }
+        if (account.currency !== currency) {
+          throw new BadRequestException(
+            `El objetivo está en ${currency}, pero "${account.name}" está en ${account.currency}.`,
+          );
+        }
+        if (
+          account.type !== AccountType.CREDIT_CARD &&
+          account.currentBalance.lt(currentAmount)
+        ) {
+          throw new BadRequestException(
+            `Saldo insuficiente en "${account.name}". Disponible: ${toNumber(account.currentBalance)} ${account.currency}.`,
+          );
+        }
+
+        await tx.account.update({
+          where: { id: account.id },
+          data: { currentBalance: { decrement: currentAmount } },
+        });
+      }
+
+      const goal = await tx.goal.create({
+        data: {
+          userId,
+          name: dto.name.trim(),
+          targetAmount,
+          currentAmount,
+          currency,
+          targetDate: new Date(dto.targetDate),
+          status,
+          priority: dto.priority ?? 1,
+          icon: dto.icon ?? 'target',
+          color: dto.color ?? '#3b82f6',
+        },
+      });
+
+      if (shouldDeduct && dto.accountId) {
+        await tx.transaction.create({
+          data: {
+            userId,
+            type: TransactionType.GOAL_CONTRIBUTION,
+            scope: TransactionScope.TRANSFER,
+            amount: currentAmount,
+            currency,
+            accountId: dto.accountId,
+            goalId: goal.id,
+            description: `Ahorro inicial para objetivo: ${goal.name}`,
+          },
+        });
+      }
+
+      return tx.goal.findUniqueOrThrow({
+        where: { id: goal.id },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
+              },
             },
           },
         },
-      },
+      });
     });
 
     return this.formatGoal(created, new Date());

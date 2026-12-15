@@ -74,7 +74,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "General",
     items: [
-      { href: "/dashboard", label: "Resumen", icon: LayoutDashboard },
+      { href: "/dashboard", label: "Panel General", icon: LayoutDashboard },
       { href: "/accounts", label: "Cuentas y Bancos", icon: Landmark },
     ],
   },
@@ -281,6 +281,8 @@ export default function DashboardLayout({
           prefetchApi("/categories");
           prefetchApi(`/transactions/analytics?period=month&currency=${cur}&scope=PERSONAL`);
           prefetchApi("/transactions?period=all&limit=6");
+          prefetchApi(`/goals?currency=${cur}`);
+          prefetchApi(`/debts?currency=${cur}`);
           break;
         case "/accounts":
           prefetchApi("/accounts?includeArchived=false");

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Currency, DebtType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsNotEmpty,
@@ -54,6 +55,22 @@ export class CreateDebtDto {
   @IsString()
   @MaxLength(300)
   notes?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Si true, refleja el movimiento inicial en accountId (descuenta al prestar / suma al recibir préstamo).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  affectAccount?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Cuenta afectada al crear la deuda/préstamo cuando affectAccount es true.',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'Selecciona una cuenta válida.' })
+  accountId?: string;
 }
 
 export class PayDebtDto {

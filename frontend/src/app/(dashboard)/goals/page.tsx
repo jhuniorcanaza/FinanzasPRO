@@ -24,6 +24,7 @@ import { GoalFormModal } from "@/components/goals/GoalFormModal";
 import { GoalIcon } from "@/components/goals/GoalIcon";
 import { GoalMovementModal } from "@/components/goals/GoalMovementModal";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
+import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type {
@@ -61,6 +62,7 @@ const TRAFFIC_LIGHT = {
 };
 
 export default function GoalsPage() {
+  const { refreshShellStats } = useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [overview, setOverview] = useState<GoalsOverviewResponse | null>(() =>
     getCachedApi<GoalsOverviewResponse>("/goals?currency=BOB"),
@@ -766,11 +768,13 @@ export default function GoalsPage() {
       <GoalFormModal
         open={goalFormOpen}
         goalToEdit={editingGoal}
+        accounts={accountsRes?.accounts ?? []}
         defaultCurrency={currency}
         onClose={() => setGoalFormOpen(false)}
         onSaved={(msg) => {
           showToast(msg);
           loadData();
+          refreshShellStats();
         }}
       />
 
@@ -782,6 +786,7 @@ export default function GoalsPage() {
         onSuccess={(msg) => {
           showToast(msg);
           loadData();
+          refreshShellStats();
         }}
       />
     </div>

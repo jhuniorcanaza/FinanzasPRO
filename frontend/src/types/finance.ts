@@ -102,7 +102,8 @@ export interface AccountTransactionItem {
     | "RESALE_PURCHASE"
     | "RESALE_EXTRA_COST"
     | "RESALE_SALE"
-    | "GOAL_CONTRIBUTION";
+    | "GOAL_CONTRIBUTION"
+    | "GOAL_WITHDRAWAL";
   scope: "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
   amount: number;
   destinationAmount: number | null;
@@ -131,7 +132,8 @@ export interface TransactionItem {
     | "RESALE_PURCHASE"
     | "RESALE_EXTRA_COST"
     | "RESALE_SALE"
-    | "GOAL_CONTRIBUTION";
+    | "GOAL_CONTRIBUTION"
+    | "GOAL_WITHDRAWAL";
   scope: "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
   amount: number;
   destinationAmount: number | null;

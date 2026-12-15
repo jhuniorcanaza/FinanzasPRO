@@ -45,6 +45,8 @@ export default function DebtsPage() {
   const [totalAmount, setTotalAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [affectAccount, setAffectAccount] = useState(false);
+  const [createAccountId, setCreateAccountId] = useState("");
 
   // Pay modal
   const [payDebt, setPayDebt] = useState<DebtItem | null>(null);
@@ -85,6 +87,10 @@ export default function DebtsPage() {
     e.preventDefault();
     const num = Number(totalAmount);
     if (!Number.isFinite(num) || num <= 0) return;
+    if (affectAccount && !createAccountId) {
+      setError("Selecciona la cuenta donde se refleja el movimiento.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -97,6 +103,9 @@ export default function DebtsPage() {
           currency,
           ...(dueDate ? { dueDate: new Date(`${dueDate}T23:59:59`).toISOString() } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
+          ...(affectAccount
+            ? { affectAccount: true, accountId: createAccountId }
+            : { affectAccount: false }),
         }),
       });
       setCreateOpen(false);
@@ -104,8 +113,15 @@ export default function DebtsPage() {
       setTotalAmount("");
       setDueDate("");
       setNotes("");
-      showToast("Registro guardado correctamente.");
-      await loadData();
+      setAffectAccount(false);
+      showToast(
+        affectAccount
+          ? debtType === "RECEIVABLE"
+            ? "Préstamo registrado y descontado de tu cuenta."
+            : "Préstamo registrado y sumado a tu cuenta."
+          : "Registro de deuda guardado correctamente.",
+      );
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar.");
     } finally {
@@ -195,7 +211,11 @@ export default function DebtsPage() {
           </div>
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              setAffectAccount(false);
+              setCreateAccountId(matchingAccounts[0]?.id ?? "");
+              setCreateOpen(true);
+            }}
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
           >
             <Plus className="h-4 w-4" />
@@ -387,7 +407,7 @@ export default function DebtsPage() {
       {/* Create Debt Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-bold text-white">Nuevo registro de deuda</h2>
               <button
@@ -479,6 +499,59 @@ export default function DebtsPage() {
                   placeholder="Ej. Saldo pendiente por parlante JBL"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
                 />
+              </div>
+
+              {/* Optional link with real account balance */}
+              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={affectAccount}
+                    disabled={matchingAccounts.length === 0}
+                    onChange={(e) => {
+                      setAffectAccount(e.target.checked);
+                      if (e.target.checked && !createAccountId) {
+                        setCreateAccountId(matchingAccounts[0]?.id ?? "");
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-emerald-500"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white">
+                      {debtType === "RECEIVABLE"
+                        ? "Descontar este préstamo de una de mis cuentas hoy"
+                        : "Sumar este préstamo recibido a una de mis cuentas hoy"}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {debtType === "RECEIVABLE"
+                        ? "Actívalo si hoy prestaste dinero desde tu banco o efectivo. Déjalo sin marcar si te deben por una venta fiada o préstamo antiguo."
+                        : "Actívalo si hoy te depositaron o entregaron el préstamo. Déjalo sin marcar si es una deuda anterior o compra a crédito."}
+                    </p>
+                  </div>
+                </label>
+
+                {affectAccount && matchingAccounts.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                      {debtType === "RECEIVABLE"
+                        ? "Cuenta desde donde prestaste"
+                        : "Cuenta donde ingresó el préstamo"}
+                    </label>
+                    <select
+                      value={createAccountId}
+                      required
+                      onChange={(e) => setCreateAccountId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                    >
+                      {matchingAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name} (
+                          {formatMoney(acc.currentBalance, acc.currency)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

@@ -1,15 +1,16 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Info, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
-import type { Currency, GoalItem } from "@/types/finance";
+import type { AccountItem, Currency, GoalItem } from "@/types/finance";
 import { GOAL_ICONS, GoalIcon } from "./GoalIcon";
 
 interface GoalFormModalProps {
   open: boolean;
   goalToEdit?: GoalItem | null;
+  accounts?: AccountItem[];
   defaultCurrency?: Currency;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -41,6 +42,7 @@ function defaultDateInMonths(months: number): string {
 export function GoalFormModal({
   open,
   goalToEdit = null,
+  accounts = [],
   defaultCurrency = "BOB",
   onClose,
   onSaved,
@@ -50,6 +52,8 @@ export function GoalFormModal({
   const [name, setName] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
   const [currentAmount, setCurrentAmount] = useState("0");
+  const [deductFromAccount, setDeductFromAccount] = useState(false);
+  const [accountId, setAccountId] = useState("");
   const [currency, setCurrency] = useState<Currency>(defaultCurrency);
   const [targetDate, setTargetDate] = useState(defaultDateInMonths(6));
   const [priority, setPriority] = useState(1);
@@ -58,6 +62,12 @@ export function GoalFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const matchingAccounts = useMemo(
+    () =>
+      accounts.filter((a) => !a.isArchived && a.currency === currency),
+    [accounts, currency],
+  );
+
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -65,6 +75,8 @@ export function GoalFormModal({
       setName(goalToEdit.name);
       setTargetAmount(String(goalToEdit.targetAmount));
       setCurrentAmount(String(goalToEdit.currentAmount));
+      setDeductFromAccount(false);
+      setAccountId("");
       setCurrency(goalToEdit.currency);
       setTargetDate(new Date(goalToEdit.targetDate).toISOString().slice(0, 10));
       setPriority(goalToEdit.priority);
@@ -74,6 +86,7 @@ export function GoalFormModal({
       setName("");
       setTargetAmount("");
       setCurrentAmount("0");
+      setDeductFromAccount(false);
       setCurrency(defaultCurrency);
       setTargetDate(defaultDateInMonths(6));
       setPriority(1);
@@ -81,6 +94,17 @@ export function GoalFormModal({
       setIcon("smartphone");
     }
   }, [open, goalToEdit, defaultCurrency]);
+
+  useEffect(() => {
+    if (
+      matchingAccounts.length > 0 &&
+      !matchingAccounts.some((a) => a.id === accountId)
+    ) {
+      setAccountId(matchingAccounts[0].id);
+    } else if (matchingAccounts.length === 0) {
+      setAccountId("");
+    }
+  }, [matchingAccounts, accountId]);
 
   if (!open) return null;
 
@@ -139,17 +163,28 @@ export function GoalFormModal({
         });
         onSaved(`Objetivo "${name.trim()}" actualizado.`);
       } else {
+        const cleanCurrent =
+          Number.isFinite(numCurrent) && numCurrent >= 0
+            ? Number(numCurrent.toFixed(2))
+            : 0;
+        const willDeduct = deductFromAccount && cleanCurrent > 0;
+        if (willDeduct && !accountId) {
+          setError(
+            "Selecciona la cuenta desde donde apartarás el ahorro inicial.",
+          );
+          setSubmitting(false);
+          return;
+        }
+
         await apiFetch("/goals", {
           method: "POST",
           body: JSON.stringify({
             name: name.trim(),
             targetAmount: Number(numTarget.toFixed(2)),
-            currentAmount: Number(
-              (Number.isFinite(numCurrent) && numCurrent >= 0
-                ? numCurrent
-                : 0
-              ).toFixed(2),
-            ),
+            currentAmount: cleanCurrent,
+            ...(willDeduct
+              ? { deductFromAccount: true, accountId }
+              : { deductFromAccount: false }),
             currency,
             targetDate: isoTarget,
             priority,
@@ -157,7 +192,11 @@ export function GoalFormModal({
             icon,
           }),
         });
-        onSaved(`Objetivo "${name.trim()}" creado. Tu límite diario ya fue actualizado.`);
+        onSaved(
+          willDeduct
+            ? `Objetivo "${name.trim()}" creado y ${formatMoney(cleanCurrent, currency)} apartados de tu cuenta.`
+            : `Objetivo "${name.trim()}" creado. Tu límite diario ya fue actualizado.`,
+        );
       }
       onClose();
     } catch (err) {
@@ -307,6 +346,79 @@ export function GoalFormModal({
               </select>
             </div>
           </div>
+
+          {!isEditing && Number(currentAmount) > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+              <p className="text-xs font-semibold text-white">
+                ¿De dónde sale este monto &ldquo;Ya ahorrado&rdquo;?
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setDeductFromAccount(true)}
+                  disabled={matchingAccounts.length === 0}
+                  className={`rounded-lg border p-2.5 text-left transition disabled:opacity-45 ${
+                    deductFromAccount
+                      ? "border-emerald-500 bg-emerald-500/15"
+                      : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
+                  }`}
+                >
+                  <p className="text-xs font-bold text-white">
+                    Apartar de una cuenta hoy
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Descuenta este dinero de tu banco/efectivo en Finly y lo
+                    reserva para tu meta.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeductFromAccount(false)}
+                  className={`rounded-lg border p-2.5 text-left transition ${
+                    !deductFromAccount
+                      ? "border-emerald-500 bg-emerald-500/15"
+                      : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
+                  }`}
+                >
+                  <p className="text-xs font-bold text-white">
+                    Ya lo tenía aparte (externo)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Alcancía o ahorro fuera de tus cuentas registradas. No
+                    modifica tus saldos.
+                  </p>
+                </button>
+              </div>
+
+              {deductFromAccount ? (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                    Cuenta desde donde apartas (
+                    {formatMoney(Number(currentAmount) || 0, currency)})
+                  </label>
+                  <select
+                    value={accountId}
+                    required
+                    onChange={(e) => setAccountId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                  >
+                    {matchingAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} (
+                        {formatMoney(acc.currentBalance, acc.currency)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="flex items-start gap-1.5 text-[11px] text-slate-400">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  Solo se guardará como progreso inicial en la meta sin alterar
+                  tus cuentas de Finly.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Live savings calculator */}
           {remaining > 0 && (

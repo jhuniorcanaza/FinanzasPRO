@@ -798,6 +798,14 @@ export default function TransactionsPage() {
                             Traspaso
                           </span>
                         )}
+                        {!isTransfer && tx.scope === "TRANSFER" && (
+                          <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                            {tx.type === "GOAL_CONTRIBUTION" ||
+                            tx.type === "GOAL_WITHDRAWAL"
+                              ? "Objetivo"
+                              : "Préstamo / Deuda"}
+                          </span>
+                        )}
                         {isAdjustment && (
                           <span className="rounded-md bg-slate-700/80 px-2 py-0.5 text-[10px] font-medium text-slate-300">
                             Ajuste de saldo

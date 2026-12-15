@@ -172,7 +172,12 @@ export class TransactionsService {
     const expenseByCurrency: Record<Currency, number> = { BOB: 0, USD: 0 };
 
     for (const row of summaryRows) {
-      if (row.scope === TransactionScope.ADJUSTMENT) continue;
+      if (
+        row.scope === TransactionScope.ADJUSTMENT ||
+        row.scope === TransactionScope.TRANSFER
+      ) {
+        continue;
+      }
       const sum = toNumber(row._sum.amount);
       if (
         row.type === TransactionType.INCOME ||
@@ -272,7 +277,11 @@ export class TransactionsService {
       },
       ...(scopeFilter === 'PERSONAL'
         ? { scope: TransactionScope.PERSONAL }
-        : { scope: { not: TransactionScope.ADJUSTMENT } }),
+        : {
+            scope: {
+              notIn: [TransactionScope.ADJUSTMENT, TransactionScope.TRANSFER],
+            },
+          }),
     };
 
     const [transactions, accounts] = await Promise.all([

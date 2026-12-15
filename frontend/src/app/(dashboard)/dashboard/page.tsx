@@ -21,6 +21,7 @@ import { useUserProfile } from "@/components/UserProfileContext";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { ReportsModal } from "@/components/reports/ReportsModal";
 import { AccountIcon } from "@/components/accounts/AccountIcon";
+import { FinancialRadarSection } from "@/components/dashboard/FinancialRadarSection";
 import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCard";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
 import { ExpenseChartsPanel } from "@/components/transactions/ExpenseChartsPanel";
@@ -35,6 +36,7 @@ import {
 import type {
   AccountsResponse,
   CategoryItem,
+  DebtsResponse,
   GoalsOverviewResponse,
   ResaleResponse,
   TransactionsAnalyticsResponse,
@@ -69,6 +71,9 @@ export default function DashboardPage() {
   const [goalsData, setGoalsData] = useState<GoalsOverviewResponse | null>(() =>
     getCachedApi<GoalsOverviewResponse>(`/goals?currency=${currency}`),
   );
+  const [debtsData, setDebtsData] = useState<DebtsResponse | null>(() =>
+    getCachedApi<DebtsResponse>(`/debts?currency=${currency}`),
+  );
   const [loading, setLoading] = useState(() => !getCachedApi<AccountsResponse>("/accounts"));
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -85,24 +90,27 @@ export default function DashboardPage() {
   const loadDashboard = useCallback(async () => {
     setError(null);
     try {
-      const [accs, cats, stats, latest, resale, goals] = await Promise.all([
-        apiFetch<AccountsResponse>("/accounts"),
-        apiFetch<CategoryItem[]>("/categories"),
-        apiFetch<TransactionsAnalyticsResponse>(
-          `/transactions/analytics?period=month&currency=${currency}&scope=PERSONAL`,
-        ),
-        apiFetch<TransactionsResponse>("/transactions?period=all&limit=6"),
-        resaleEnabled
-          ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
-          : Promise.resolve(null),
-        apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`),
-      ]);
+      const [accs, cats, stats, latest, resale, goals, debts] =
+        await Promise.all([
+          apiFetch<AccountsResponse>("/accounts"),
+          apiFetch<CategoryItem[]>("/categories"),
+          apiFetch<TransactionsAnalyticsResponse>(
+            `/transactions/analytics?period=month&currency=${currency}&scope=PERSONAL`,
+          ),
+          apiFetch<TransactionsResponse>("/transactions?period=all&limit=6"),
+          resaleEnabled
+            ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
+            : Promise.resolve(null),
+          apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`),
+          apiFetch<DebtsResponse>(`/debts?currency=${currency}`),
+        ]);
       setAccountsData(accs);
       setCategories(cats);
       setAnalytics(stats);
       setRecentTx(latest);
       setResaleData(resale);
       setGoalsData(goals);
+      setDebtsData(debts);
     } catch (err) {
       setError(
         err instanceof Error
@@ -150,7 +158,8 @@ export default function DashboardPage() {
           <div>
             <h1 className="text-2xl font-bold text-white">Hola, {firstName}</h1>
             <p className="text-sm text-slate-400">
-              Resumen real de tus cuentas, ingresos y gastos de este mes.
+              Panel General: salud financiera, cuentas, servicios, metas, deudas
+              y negocio en un solo vistazo.
             </p>
           </div>
         </div>
@@ -332,6 +341,19 @@ export default function DashboardPage() {
           </Link>
         </section>
       )}
+
+      {/* Cross-Module Financial Health Diagnostics, Integral Net Worth Chart & Module Pulse */}
+      <FinancialRadarSection
+        currency={currency}
+        privacyMode={privacyMode}
+        resaleEnabled={resaleEnabled}
+        accountsData={accountsData}
+        analytics={analytics}
+        categories={categories}
+        goalsData={goalsData}
+        debtsData={debtsData}
+        resaleData={resaleData}
+      />
 
       {/* Monthly Category Budgets with Traffic-Light Alerts */}
       <CategoryBudgetsCard

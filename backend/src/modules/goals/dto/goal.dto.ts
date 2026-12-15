@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Currency, GoalStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsHexColor,
@@ -10,6 +11,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -42,6 +44,23 @@ export class CreateGoalDto {
   )
   @Min(0, { message: 'El ahorro inicial no puede ser negativo.' })
   currentAmount?: number;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Si true y currentAmount > 0, aparta ese dinero descontándolo de accountId.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  deductFromAccount?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Cuenta desde donde se aparta el ahorro inicial cuando deductFromAccount es true.',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'Selecciona una cuenta válida.' })
+  accountId?: string;
 
   @ApiPropertyOptional({ enum: Currency, default: Currency.BOB })
   @IsOptional()

@@ -89,24 +89,86 @@ export class DebtsService {
   async create(userId: string, dto: CreateDebtDto) {
     const total = new Prisma.Decimal(dto.totalAmount);
     const paid = new Prisma.Decimal(dto.paidAmount ?? 0);
+    const currency = dto.currency ?? Currency.BOB;
     if (paid.gt(total)) {
       throw new BadRequestException(
         'El monto ya pagado no puede superar el total de la deuda.',
       );
     }
 
-    const created = await this.prisma.debt.create({
-      data: {
-        userId,
-        personName: dto.personName.trim(),
-        type: dto.type,
-        totalAmount: total,
-        paidAmount: paid,
-        currency: dto.currency ?? Currency.BOB,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
-        status: paid.gte(total) ? DebtStatus.PAID : DebtStatus.OPEN,
-        notes: dto.notes?.trim() || null,
-      },
+    const shouldAffectAccount = Boolean(dto.affectAccount);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      if (shouldAffectAccount) {
+        if (!dto.accountId) {
+          throw new BadRequestException(
+            'Selecciona la cuenta donde se refleja el préstamo/deuda.',
+          );
+        }
+        const account = await tx.account.findFirst({
+          where: { id: dto.accountId, userId },
+        });
+        if (!account) {
+          throw new NotFoundException('Cuenta no encontrada.');
+        }
+        if (account.isArchived) {
+          throw new BadRequestException('No puedes usar una cuenta archivada.');
+        }
+        if (account.currency !== currency) {
+          throw new BadRequestException(
+            `La deuda está en ${currency}, pero "${account.name}" está en ${account.currency}.`,
+          );
+        }
+
+        const isLending = dto.type === DebtType.RECEIVABLE;
+        if (
+          isLending &&
+          account.type !== AccountType.CREDIT_CARD &&
+          account.currentBalance.lt(total)
+        ) {
+          throw new BadRequestException(
+            `Saldo insuficiente en "${account.name}". Disponible: ${toNumber(account.currentBalance)} ${account.currency}.`,
+          );
+        }
+
+        await tx.account.update({
+          where: { id: account.id },
+          data: {
+            currentBalance: isLending
+              ? { decrement: total }
+              : { increment: total },
+          },
+        });
+
+        await tx.transaction.create({
+          data: {
+            userId,
+            type: isLending ? TransactionType.EXPENSE : TransactionType.INCOME,
+            scope: TransactionScope.TRANSFER,
+            amount: total,
+            currency,
+            accountId: account.id,
+            description: isLending
+              ? `Préstamo otorgado a ${dto.personName.trim()}`
+              : `Préstamo recibido de ${dto.personName.trim()}`,
+            notes: dto.notes?.trim() || null,
+          },
+        });
+      }
+
+      return tx.debt.create({
+        data: {
+          userId,
+          personName: dto.personName.trim(),
+          type: dto.type,
+          totalAmount: total,
+          paidAmount: paid,
+          currency,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+          status: paid.gte(total) ? DebtStatus.PAID : DebtStatus.OPEN,
+          notes: dto.notes?.trim() || null,
+        },
+      });
     });
 
     return {
@@ -177,7 +239,7 @@ export class DebtsService {
             type: isReceiving
               ? TransactionType.INCOME
               : TransactionType.EXPENSE,
-            scope: TransactionScope.PERSONAL,
+            scope: TransactionScope.TRANSFER,
             amount,
             currency: debt.currency,
             accountId: account.id,

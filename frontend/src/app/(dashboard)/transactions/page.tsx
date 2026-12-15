@@ -634,8 +634,50 @@ export default function TransactionsPage() {
           </div>
         </div>
 
+        {/* Prominent Type Tabs: Todos | Gastos | Ingresos | Traspasos */}
+        <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-1 sm:grid-cols-4">
+          {[
+            {
+              value: "",
+              label: "Todos",
+              activeClass: "bg-slate-700 text-white",
+            },
+            {
+              value: "EXPENSE",
+              label: "Gastos",
+              activeClass: "bg-rose-500 text-white",
+            },
+            {
+              value: "INCOME",
+              label: "Ingresos",
+              activeClass: "bg-emerald-500 text-slate-950",
+            },
+            {
+              value: "TRANSFER",
+              label: "Traspasos",
+              activeClass: "bg-sky-500 text-slate-950",
+            },
+          ].map((tab) => {
+            const active = typeFilter === tab.value;
+            return (
+              <button
+                key={tab.value || "ALL"}
+                type="button"
+                onClick={() => setTypeFilter(tab.value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  active
+                    ? tab.activeClass
+                    : "text-slate-400 hover:bg-slate-900 hover:text-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Filter bar */}
-        <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-4 grid gap-2.5 sm:grid-cols-3">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
@@ -671,17 +713,6 @@ export default function TransactionsPage() {
                 {cat.name} ({cat.type === "INCOME" ? "Ingreso" : "Gasto"})
               </option>
             ))}
-          </select>
-
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
-          >
-            <option value="">Todos los tipos</option>
-            <option value="EXPENSE">Solo Gastos</option>
-            <option value="INCOME">Solo Ingresos</option>
-            <option value="TRANSFER">Solo Traspasos</option>
           </select>
         </div>
 

@@ -171,20 +171,28 @@ export function AccountFormModal({
               Plantillas rápidas (1 clic):
             </p>
             <div className="flex flex-wrap gap-2">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => applyPreset(preset)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: preset.color }}
-                  />
-                  {preset.label}
-                </button>
-              ))}
+              {PRESETS.map((preset) => {
+                const isSelected =
+                  name.trim().toLowerCase() === preset.name.toLowerCase();
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                      isSelected
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                        : "border-slate-700 bg-slate-950 text-slate-200 hover:border-emerald-500/60 hover:bg-slate-900 hover:text-white"
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: preset.color }}
+                    />
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

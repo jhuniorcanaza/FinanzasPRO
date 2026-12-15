@@ -54,18 +54,59 @@ import type {
   UserProfile,
 } from "@/types/finance";
 
-const BASE_NAV_ITEMS = [
-  { href: "/dashboard", label: "Resumen", icon: LayoutDashboard },
-  { href: "/accounts", label: "Cuentas y Bancos", icon: Landmark },
-  { href: "/transactions", label: "Movimientos", icon: ArrowLeftRight },
-  { href: "/categories", label: "Categorías", icon: LayoutGrid },
-  { href: "/resale", label: "Inventario", icon: Package, requiresResale: true },
-  { href: "/goals", label: "Objetivos", icon: Target },
-  { href: "/bills", label: "Servicios y Fijos", icon: Receipt, showBillsBadge: true },
-  { href: "/debts", label: "Deudas", icon: HandCoins },
-  { href: "/reminders", label: "Recordatorios", icon: Bell, showDueBadge: true },
-  { href: "/upgrade", label: "Mejorar a PRO", icon: Crown, freeOnly: true },
-  { href: "/admin", label: "Admin SaaS", icon: Shield, adminOnly: true },
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  requiresResale?: boolean;
+  showDueBadge?: boolean;
+  showBillsBadge?: boolean;
+  freeOnly?: boolean;
+  adminOnly?: boolean;
+};
+
+type NavGroup = {
+  title: string;
+  items: NavItem[];
+};
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: "General",
+    items: [
+      { href: "/dashboard", label: "Resumen", icon: LayoutDashboard },
+      { href: "/accounts", label: "Cuentas y Bancos", icon: Landmark },
+    ],
+  },
+  {
+    title: "Mi Dinero",
+    items: [
+      { href: "/transactions", label: "Movimientos", icon: ArrowLeftRight },
+      { href: "/categories", label: "Categorías y Topes", icon: LayoutGrid },
+    ],
+  },
+  {
+    title: "Planificación y Pagos",
+    items: [
+      { href: "/bills", label: "Servicios y Fijos", icon: Receipt, showBillsBadge: true },
+      { href: "/goals", label: "Objetivos", icon: Target },
+      { href: "/debts", label: "Deudas y Préstamos", icon: HandCoins },
+      { href: "/reminders", label: "Recordatorios", icon: Bell, showDueBadge: true },
+    ],
+  },
+  {
+    title: "Negocio",
+    items: [
+      { href: "/resale", label: "Inventario y Ventas", icon: Package, requiresResale: true },
+    ],
+  },
+  {
+    title: "Cuenta",
+    items: [
+      { href: "/upgrade", label: "Mejorar a PRO", icon: Crown, freeOnly: true },
+      { href: "/admin", label: "Admin SaaS", icon: Shield, adminOnly: true },
+    ],
+  },
 ];
 
 export default function DashboardLayout({
@@ -357,13 +398,16 @@ export default function DashboardLayout({
   const totalAlertsCount = dueReminders.length + autoAlerts.length;
   const billsAlertCount = autoAlerts.filter((a) => a.kind === "BILL").length;
 
-  const visibleNav = BASE_NAV_ITEMS.filter((item) => {
-    if (item.adminOnly && profile?.role !== "ADMIN") return false;
-    if (item.freeOnly && profile?.plan === "PRO") return false;
-    if (item.requiresResale && profile && !profile.resaleModuleEnabled)
-      return false;
-    return true;
-  });
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    title: group.title,
+    items: group.items.filter((item) => {
+      if (item.adminOnly && profile?.role !== "ADMIN") return false;
+      if (item.freeOnly && profile?.plan === "PRO") return false;
+      if (item.requiresResale && profile && !profile.resaleModuleEnabled)
+        return false;
+      return true;
+    }),
+  })).filter((group) => group.items.length > 0);
 
   const displayName =
     profile?.nickname ||
@@ -377,7 +421,7 @@ export default function DashboardLayout({
     pathname !== "/upgrade";
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between">
+    <div className="flex h-full flex-col justify-between overflow-y-auto pr-0.5">
       <div>
         {/* Brand + Profile + Live Balance (inspired by user's screenshot 2) */}
         <div className="mb-5 border-b border-slate-800/80 pb-4">
@@ -471,40 +515,49 @@ export default function DashboardLayout({
           )}
         </div>
 
-        {/* Navigation links */}
-        <nav className="space-y-1">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onMouseEnter={() => prefetchRouteData(item.href)}
-                onTouchStart={() => prefetchRouteData(item.href)}
-                className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  active
-                    ? "bg-emerald-500/15 text-emerald-400"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-white"
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.showDueBadge && totalAlertsCount > 0 && (
-                  <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {totalAlertsCount}
-                  </span>
-                )}
-                {item.showBillsBadge && billsAlertCount > 0 && (
-                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
-                    {billsAlertCount}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+        {/* Grouped Navigation Sections (1-click access, clear visual hierarchy) */}
+        <nav className="space-y-4">
+          {visibleNavGroups.map((group) => (
+            <div key={group.title}>
+              <p className="mb-1.5 px-3 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                {group.title}
+              </p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onMouseEnter={() => prefetchRouteData(item.href)}
+                      onTouchStart={() => prefetchRouteData(item.href)}
+                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                        active
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "text-slate-400 hover:bg-slate-800/60 hover:text-white"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.showDueBadge && totalAlertsCount > 0 && (
+                        <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {totalAlertsCount}
+                        </span>
+                      )}
+                      {item.showBillsBadge && billsAlertCount > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                          {billsAlertCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
       </div>
 

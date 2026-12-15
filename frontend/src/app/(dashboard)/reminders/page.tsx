@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -10,17 +11,28 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  Flame,
   HandCoins,
   Loader2,
   Plus,
   Receipt,
   Repeat,
+  Target,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getCachedApi } from "@/lib/api";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import {
+  inferReminderHref,
+  isNotificationSoundEnabled,
+  playNotificationChime,
+  setNotificationSoundEnabled,
+  showClickableNotification,
+} from "@/lib/sound";
 import type {
   ReminderItem,
   ReminderRepeat,
@@ -43,6 +55,7 @@ function defaultDateTimeInput(): string {
 }
 
 export default function RemindersPage() {
+  const router = useRouter();
   const { privacyMode, refreshShellStats } = useUserProfile();
   const [data, setData] = useState<RemindersResponse | null>(() =>
     getCachedApi<RemindersResponse>("/reminders"),
@@ -54,6 +67,7 @@ export default function RemindersPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [permission, setPermission] = useState<string>("default");
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -72,6 +86,7 @@ export default function RemindersPage() {
     if (typeof window !== "undefined" && "Notification" in window) {
       setPermission(Notification.permission);
     }
+    setSoundEnabled(isNotificationSoundEnabled());
   }, []);
 
   const loadReminders = useCallback(async () => {
@@ -102,9 +117,12 @@ export default function RemindersPage() {
     const result = await Notification.requestPermission();
     setPermission(result);
     if (result === "granted") {
-      new Notification("¡Notificaciones activadas en Finly!", {
-        body: "Ahora te avisaremos cuando llegue la hora de tus recordatorios.",
-        icon: "/icon-192.png",
+      playNotificationChime(false);
+      await showClickableNotification({
+        title: "¡Notificaciones activadas en Finly!",
+        body: "Te avisaremos con tono y acceso directo cuando toque pagar servicios, deudas o presupuestos.",
+        href: "/bills",
+        onNavigate: (href) => router.push(href),
       });
       showToast("¡Notificaciones activadas correctamente!");
     } else {
@@ -112,14 +130,35 @@ export default function RemindersPage() {
     }
   }
 
+  function toggleSound() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setNotificationSoundEnabled(next);
+    if (next) {
+      playNotificationChime(false, true);
+      showToast("Tono de notificaciones activado.");
+    } else {
+      showToast("Tono de notificaciones silenciado.");
+    }
+  }
+
   function sendTestNotification() {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    if (Notification.permission === "granted") {
-      new Notification("Finly — Prueba de recordatorio", {
-        body: "No olvides anotar tus pasajes, compras o ventas de hoy.",
-        icon: "/icon-192.png",
+    playNotificationChime(false, true);
+    const firstAlert = data?.autoAlerts?.[0];
+    const targetHref = firstAlert?.href || "/bills";
+    const targetBody = firstAlert
+      ? `${firstAlert.title} — ${firstAlert.subtitle}. Haz clic para ir directo.`
+      : "No olvides revisar tus servicios, deudas y gastos de hoy. Haz clic para abrir.";
+
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      void showClickableNotification({
+        title: "Finly — Prueba de aviso interactivo",
+        body: targetBody,
+        href: targetHref,
+        onNavigate: (href) => router.push(href),
       });
     }
+    showToast("Tono y aviso de prueba enviados. Al hacer clic te lleva directo al módulo.");
   }
 
   async function handleCreate(e: FormEvent) {
@@ -248,14 +287,32 @@ export default function RemindersPage() {
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={toggleSound}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              soundEnabled
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
+            }`}
+            title="Activar o silenciar el tono de notificación"
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            {soundEnabled ? "Tono activado" : "Silenciado"}
+          </button>
+
           {permission === "granted" ? (
             <button
               type="button"
               onClick={sendTestNotification}
               className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
             >
-              Probar aviso
+              Probar aviso y tono
             </button>
           ) : (
             <button
@@ -288,18 +345,29 @@ export default function RemindersPage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-white">
-                Alertas automáticas de servicios y deudas
+                Alertas automáticas conectadas a toda tu app
               </h2>
               <p className="text-xs text-slate-400">
-                Finly te avisa automáticamente 3 días antes de cada factura de{" "}
+                Finly vigila automáticamente{" "}
                 <Link href="/bills" className="text-emerald-400 hover:underline">
                   Servicios y Fijos
-                </Link>{" "}
-                o vencimiento de{" "}
+                </Link>
+                ,{" "}
                 <Link href="/debts" className="text-emerald-400 hover:underline">
                   Deudas y Préstamos
                 </Link>
-                , y si alguno ya se atrasó.
+                ,{" "}
+                <Link
+                  href="/categories"
+                  className="text-emerald-400 hover:underline"
+                >
+                  Presupuestos (+80%)
+                </Link>{" "}
+                y{" "}
+                <Link href="/goals" className="text-emerald-400 hover:underline">
+                  Objetivos próximos
+                </Link>{" "}
+                para llevarte directo en 1 clic.
               </p>
             </div>
             {(data?.autoAlerts?.length ?? 0) > 0 && (
@@ -329,7 +397,35 @@ export default function RemindersPage() {
           ) : (
             <div className="space-y-2.5">
               {data.autoAlerts.map((alert) => {
-                const isBill = alert.kind === "BILL";
+                const Icon =
+                  alert.kind === "BILL"
+                    ? Receipt
+                    : alert.kind === "DEBT_PAYABLE" ||
+                        alert.kind === "DEBT_RECEIVABLE"
+                      ? HandCoins
+                      : alert.kind === "GOAL_DUE"
+                        ? Target
+                        : Flame;
+                const badgeText =
+                  alert.kind === "BUDGET_EXCEEDED"
+                    ? "Excedido"
+                    : alert.kind === "BUDGET_WARNING"
+                      ? "Alerta +80%"
+                      : alert.isOverdue
+                        ? "Vencido"
+                        : "Próximo";
+                const ctaLabel =
+                  alert.actionLabel ||
+                  (alert.kind === "BILL"
+                    ? "Ir a pagar"
+                    : alert.kind === "DEBT_RECEIVABLE"
+                      ? "Ir a cobrar"
+                      : alert.kind === "DEBT_PAYABLE"
+                        ? "Ir a pagar"
+                        : alert.kind === "GOAL_DUE"
+                          ? "Ir a objetivo"
+                          : "Revisar tope");
+
                 return (
                   <div
                     key={alert.id}
@@ -347,11 +443,7 @@ export default function RemindersPage() {
                             : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
-                        {isBill ? (
-                          <Receipt className="h-4 w-4" />
-                        ) : (
-                          <HandCoins className="h-4 w-4" />
-                        )}
+                        <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -366,7 +458,7 @@ export default function RemindersPage() {
                             }`}
                           >
                             <AlertTriangle className="h-3 w-3" />
-                            {alert.isOverdue ? "Vencido" : "Próximo"}
+                            {badgeText}
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-slate-300">
@@ -387,7 +479,7 @@ export default function RemindersPage() {
                       href={alert.href}
                       className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
                     >
-                      {isBill ? "Ir a pagar" : "Ir a deudas"}
+                      {ctaLabel}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
@@ -466,16 +558,25 @@ export default function RemindersPage() {
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2.5">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {item.isDue && (
-                  <button
-                    type="button"
-                    onClick={() => handleAck(item)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    Listo
-                  </button>
+                  <>
+                    <Link
+                      href={inferReminderHref(item.title, item.notes)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      Abrir
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleAck(item)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      Listo
+                    </button>
+                  </>
                 )}
 
                 {/* Switch ON / OFF */}

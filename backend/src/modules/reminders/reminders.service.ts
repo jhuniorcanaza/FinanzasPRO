@@ -1,5 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { DebtStatus, DebtType, Prisma, ReminderRepeat } from '@prisma/client';
+import {
+  CategoryType,
+  DebtStatus,
+  DebtType,
+  GoalStatus,
+  Prisma,
+  ReminderRepeat,
+  TransactionScope,
+  TransactionType,
+} from '@prisma/client';
 import {
   getTimeZoneBoundaries,
   getWallClockParts,
@@ -36,7 +45,13 @@ function advanceReminderDate(
 
 export interface AutoReminderAlert {
   id: string;
-  kind: 'BILL' | 'DEBT_PAYABLE' | 'DEBT_RECEIVABLE';
+  kind:
+    | 'BILL'
+    | 'DEBT_PAYABLE'
+    | 'DEBT_RECEIVABLE'
+    | 'BUDGET_EXCEEDED'
+    | 'BUDGET_WARNING'
+    | 'GOAL_DUE';
   title: string;
   subtitle: string;
   dueDate: Date;
@@ -44,7 +59,8 @@ export interface AutoReminderAlert {
   isOverdue: boolean;
   amount: number;
   currency: string;
-  href: '/bills' | '/debts';
+  href: '/bills' | '/debts' | '/categories' | '/goals';
+  actionLabel: string;
 }
 
 @Injectable()
@@ -56,8 +72,16 @@ export class RemindersService {
     const tz = getTimeZoneBoundaries(timeZone, now);
     const todayUtcMs = Date.UTC(tz.localYear, tz.localMonth - 1, tz.localDay);
     const soonCutoff = new Date(now.getTime() + 4 * 86_400_000);
+    const goalSoonCutoff = new Date(now.getTime() + 8 * 86_400_000);
 
-    const [items, upcomingBills, upcomingDebts] = await Promise.all([
+    const [
+      items,
+      upcomingBills,
+      upcomingDebts,
+      budgetedCategories,
+      monthExpensesByCat,
+      upcomingGoals,
+    ] = await Promise.all([
       this.prisma.reminder.findMany({
         where: { userId },
         orderBy: [{ isEnabled: 'desc' }, { remindAt: 'asc' }],
@@ -77,6 +101,32 @@ export class RemindersService {
           dueDate: { not: null, lte: soonCutoff },
         },
         orderBy: { dueDate: 'asc' },
+      }),
+      this.prisma.category.findMany({
+        where: {
+          userId,
+          type: CategoryType.EXPENSE,
+          monthlyBudget: { not: null },
+        },
+      }),
+      this.prisma.transaction.groupBy({
+        by: ['categoryId', 'currency'],
+        where: {
+          userId,
+          type: TransactionType.EXPENSE,
+          scope: TransactionScope.PERSONAL,
+          categoryId: { not: null },
+          date: { gte: tz.startOfMonth, lte: tz.endOfToday },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.goal.findMany({
+        where: {
+          userId,
+          status: GoalStatus.ACTIVE,
+          targetDate: { lte: goalSoonCutoff },
+        },
+        orderBy: { targetDate: 'asc' },
       }),
     ]);
 
@@ -125,6 +175,7 @@ export class RemindersService {
         amount: estTotal,
         currency: bill.currency,
         href: '/bills',
+        actionLabel: 'Ir a pagar',
       });
     }
 
@@ -163,6 +214,81 @@ export class RemindersService {
         amount: remaining,
         currency: debt.currency,
         href: '/debts',
+        actionLabel: isPayable ? 'Ir a pagar' : 'Ir a cobrar',
+      });
+    }
+
+    // 3. Automatic alerts for Monthly Category Budgets (>= 80% or >= 100%)
+    const spentByCatKey = new Map<string, number>();
+    for (const row of monthExpensesByCat) {
+      if (!row.categoryId) continue;
+      spentByCatKey.set(
+        `${row.categoryId}:${row.currency}`,
+        toNumber(row._sum.amount),
+      );
+    }
+
+    for (const cat of budgetedCategories) {
+      const limit = toNumber(cat.monthlyBudget);
+      if (limit <= 0) continue;
+      const spent = spentByCatKey.get(`${cat.id}:${cat.budgetCurrency}`) ?? 0;
+      const pct = Math.round((spent / limit) * 100);
+      if (pct < 80) continue;
+
+      const isExceeded = pct >= 100;
+      const curLabel = cat.budgetCurrency === 'USD' ? 'USD' : 'Bs';
+      autoAlerts.push({
+        id: `auto-budget-${cat.id}-${isExceeded ? 'over' : 'warn'}`,
+        kind: isExceeded ? 'BUDGET_EXCEEDED' : 'BUDGET_WARNING',
+        title: isExceeded
+          ? `Presupuesto excedido: ${cat.name}`
+          : `Presupuesto al ${pct}%: ${cat.name}`,
+        subtitle: `Gastaste ${spent} de ${limit} ${curLabel} este mes (${pct}%)`,
+        dueDate: now,
+        daysUntilDue: isExceeded ? -1 : 0,
+        isOverdue: isExceeded,
+        amount: spent,
+        currency: cat.budgetCurrency,
+        href: '/categories',
+        actionLabel: 'Revisar tope',
+      });
+    }
+
+    // 4. Automatic alerts for Active Savings Goals reaching target date (<= 7 days)
+    for (const goal of upcomingGoals) {
+      const remaining = Number(
+        Math.max(
+          0,
+          toNumber(goal.targetAmount) - toNumber(goal.currentAmount),
+        ).toFixed(2),
+      );
+      if (remaining <= 0) continue;
+
+      const due = getWallClockParts(goal.targetDate, tz.timeZone);
+      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
+      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      if (daysUntilDue > 7) continue;
+
+      const curLabel = goal.currency === 'USD' ? 'USD' : 'Bs';
+      const whenLabel =
+        daysUntilDue < 0
+          ? `Fecha objetivo alcanzada hace ${Math.abs(daysUntilDue)} d`
+          : daysUntilDue === 0
+            ? 'Tu fecha objetivo es hoy'
+            : `Faltan ${daysUntilDue} ${daysUntilDue === 1 ? 'día' : 'días'} para tu meta`;
+
+      autoAlerts.push({
+        id: `auto-goal-${goal.id}`,
+        kind: 'GOAL_DUE',
+        title: `Objetivo: ${goal.name}`,
+        subtitle: `${whenLabel} · Faltan ${remaining} ${curLabel}`,
+        dueDate: goal.targetDate,
+        daysUntilDue,
+        isOverdue: daysUntilDue < 0,
+        amount: remaining,
+        currency: goal.currency,
+        href: '/goals',
+        actionLabel: 'Ir a objetivo',
       });
     }
 
@@ -180,13 +306,43 @@ export class RemindersService {
   }
 
   async create(userId: string, dto: CreateReminderDto) {
+    const cleanTitle = dto.title.trim();
+    const repeat = dto.repeat ?? ReminderRepeat.ONCE;
+    const remindAt = new Date(dto.remindAt);
+
+    // Prevent duplicate reminders with identical title + repeat for the same user
+    const existing = await this.prisma.reminder.findFirst({
+      where: {
+        userId,
+        repeat,
+        title: { equals: cleanTitle, mode: 'insensitive' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existing) {
+      const updated = await this.prisma.reminder.update({
+        where: { id: existing.id },
+        data: {
+          title: cleanTitle,
+          notes: dto.notes?.trim() ?? existing.notes,
+          remindAt,
+          isEnabled: dto.isEnabled ?? true,
+        },
+      });
+      return {
+        ...updated,
+        isDue: updated.isEnabled && updated.remindAt <= new Date(),
+      };
+    }
+
     const created = await this.prisma.reminder.create({
       data: {
         userId,
-        title: dto.title.trim(),
+        title: cleanTitle,
         notes: dto.notes?.trim() || null,
-        remindAt: new Date(dto.remindAt),
-        repeat: dto.repeat ?? ReminderRepeat.ONCE,
+        remindAt,
+        repeat,
         isEnabled: dto.isEnabled ?? true,
       },
     });

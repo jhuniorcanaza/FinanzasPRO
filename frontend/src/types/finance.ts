@@ -505,7 +505,13 @@ export interface ReminderItem {
 
 export interface AutoReminderAlert {
   id: string;
-  kind: "BILL" | "DEBT_PAYABLE" | "DEBT_RECEIVABLE";
+  kind:
+    | "BILL"
+    | "DEBT_PAYABLE"
+    | "DEBT_RECEIVABLE"
+    | "BUDGET_EXCEEDED"
+    | "BUDGET_WARNING"
+    | "GOAL_DUE";
   title: string;
   subtitle: string;
   dueDate: string;
@@ -513,7 +519,8 @@ export interface AutoReminderAlert {
   isOverdue: boolean;
   amount: number;
   currency: Currency;
-  href: "/bills" | "/debts";
+  href: "/bills" | "/debts" | "/categories" | "/goals";
+  actionLabel?: string;
 }
 
 export interface RemindersResponse {

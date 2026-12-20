@@ -368,6 +368,9 @@ export interface GoalItem {
   name: string;
   targetAmount: number;
   currentAmount: number;
+  spentAmount?: number | null;
+  purchasedAt?: string | null;
+  isPurchased?: boolean;
   remainingAmount: number;
   progressPercent: number;
   currency: Currency;

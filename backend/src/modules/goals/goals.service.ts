@@ -18,7 +18,11 @@ import {
   getWallClockParts,
   wallClockToUtcDate,
 } from '../../common/utils/timezone.util';
-import { ContributeGoalDto, WithdrawGoalDto } from './dto/goal-movement.dto';
+import {
+  ContributeGoalDto,
+  SpendGoalDto,
+  WithdrawGoalDto,
+} from './dto/goal-movement.dto';
 import { CreateGoalDto, UpdateGoalDto } from './dto/goal.dto';
 import {
   CreateRecurringExpenseDto,
@@ -122,9 +126,15 @@ export class GoalsService {
   ) {
     const targetAmount = toNumber(goal.targetAmount);
     const currentAmount = toNumber(goal.currentAmount);
-    const remainingAmount = round2(Math.max(0, targetAmount - currentAmount));
-    const progressPercent =
-      targetAmount > 0
+    const isPurchased = Boolean(goal.purchasedAt);
+    const spentAmount =
+      goal.spentAmount !== null ? toNumber(goal.spentAmount) : null;
+    const remainingAmount = isPurchased
+      ? 0
+      : round2(Math.max(0, targetAmount - currentAmount));
+    const progressPercent = isPurchased
+      ? 100
+      : targetAmount > 0
         ? Math.min(100, Number(((currentAmount / targetAmount) * 100).toFixed(1)))
         : 0;
 
@@ -151,6 +161,7 @@ export class GoalsService {
       (targetDay.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24),
     );
     const isOverdue =
+      !isPurchased &&
       diffDays <= 0 &&
       goal.status === GoalStatus.ACTIVE &&
       remainingAmount > 0;
@@ -173,6 +184,9 @@ export class GoalsService {
       name: goal.name,
       targetAmount,
       currentAmount,
+      spentAmount,
+      purchasedAt: goal.purchasedAt,
+      isPurchased,
       remainingAmount,
       progressPercent,
       currency: goal.currency,
@@ -604,6 +618,11 @@ export class GoalsService {
       if (!goal) {
         throw new NotFoundException('Objetivo no encontrado.');
       }
+      if (goal.purchasedAt) {
+        throw new BadRequestException(
+          'Este objetivo ya fue concretado y comprado.',
+        );
+      }
 
       if (shouldDeduct) {
         if (!dto.accountId) {
@@ -688,6 +707,11 @@ export class GoalsService {
       if (!goal) {
         throw new NotFoundException('Objetivo no encontrado.');
       }
+      if (goal.purchasedAt) {
+        throw new BadRequestException(
+          'Este objetivo ya fue concretado y comprado.',
+        );
+      }
       if (goal.currentAmount.lt(amount)) {
         throw new BadRequestException(
           `Solo tienes ${toNumber(goal.currentAmount)} ${goal.currency} ahorrados en este objetivo.`,
@@ -754,6 +778,158 @@ export class GoalsService {
       });
 
       return this.formatGoal(updated, new Date());
+    });
+  }
+
+  async spend(userId: string, goalId: string, dto: SpendGoalDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const goal = await tx.goal.findFirst({ where: { id: goalId, userId } });
+      if (!goal) {
+        throw new NotFoundException('Objetivo no encontrado.');
+      }
+      if (goal.purchasedAt) {
+        throw new BadRequestException(
+          'Este objetivo ya fue concretado y comprado anteriormente.',
+        );
+      }
+      if (goal.currentAmount.lte(0)) {
+        throw new BadRequestException(
+          'Este objetivo no tiene dinero ahorrado disponible para usar.',
+        );
+      }
+
+      const saved = goal.currentAmount;
+      const actual =
+        dto.actualAmount !== undefined
+          ? new Prisma.Decimal(dto.actualAmount)
+          : saved;
+
+      let surplusReturned = 0;
+      let shortfallPaid = 0;
+
+      if (actual.lt(saved)) {
+        const surplus = saved.sub(actual);
+        if (dto.accountId) {
+          const account = await tx.account.findFirst({
+            where: { id: dto.accountId, userId },
+          });
+          if (!account) {
+            throw new NotFoundException('Cuenta destino del sobrante no encontrada.');
+          }
+          if (account.isArchived) {
+            throw new BadRequestException(
+              'No puedes devolver el sobrante a una cuenta archivada.',
+            );
+          }
+          if (account.currency !== goal.currency) {
+            throw new BadRequestException(
+              `El objetivo está en ${goal.currency}, pero "${account.name}" está en ${account.currency}.`,
+            );
+          }
+
+          await tx.account.update({
+            where: { id: account.id },
+            data: { currentBalance: { increment: surplus } },
+          });
+
+          await tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.INCOME,
+              scope: TransactionScope.TRANSFER,
+              amount: surplus,
+              currency: goal.currency,
+              accountId: account.id,
+              goalId: goal.id,
+              description: `Vuelto de objetivo: ${goal.name}`,
+              notes:
+                dto.notes?.trim() ||
+                `Sobrante devuelto tras concretar "${goal.name}" (${toNumber(actual)} ${goal.currency})`,
+            },
+          });
+
+          surplusReturned = toNumber(surplus);
+        }
+      } else if (actual.gt(saved)) {
+        const shortfall = actual.sub(saved);
+        if (!dto.accountId) {
+          throw new BadRequestException(
+            `El costo supera lo ahorrado por ${toNumber(shortfall)} ${goal.currency}. Selecciona la cuenta para cubrir la diferencia.`,
+          );
+        }
+        const account = await tx.account.findFirst({
+          where: { id: dto.accountId, userId },
+        });
+        if (!account) {
+          throw new NotFoundException('Cuenta para cubrir la diferencia no encontrada.');
+        }
+        if (account.isArchived) {
+          throw new BadRequestException('No puedes usar una cuenta archivada.');
+        }
+        if (account.currency !== goal.currency) {
+          throw new BadRequestException(
+            `El objetivo está en ${goal.currency}, pero "${account.name}" está en ${account.currency}.`,
+          );
+        }
+        if (
+          account.type !== AccountType.CREDIT_CARD &&
+          account.currentBalance.lt(shortfall)
+        ) {
+          throw new BadRequestException(
+            `Saldo insuficiente en "${account.name}" para cubrir la diferencia de ${toNumber(shortfall)} ${goal.currency}.`,
+          );
+        }
+
+        await tx.account.update({
+          where: { id: account.id },
+          data: { currentBalance: { decrement: shortfall } },
+        });
+
+        await tx.transaction.create({
+          data: {
+            userId,
+            type: TransactionType.EXPENSE,
+            scope: TransactionScope.PERSONAL,
+            amount: shortfall,
+            currency: goal.currency,
+            accountId: account.id,
+            goalId: goal.id,
+            description: `Diferencia compra objetivo: ${goal.name}`,
+            notes:
+              dto.notes?.trim() ||
+              `Diferencia adicional al concretar "${goal.name}"`,
+          },
+        });
+
+        shortfallPaid = toNumber(shortfall);
+      }
+
+      const updated = await tx.goal.update({
+        where: { id: goal.id },
+        data: {
+          currentAmount: new Prisma.Decimal(0),
+          spentAmount: actual,
+          purchasedAt: new Date(),
+          status: GoalStatus.COMPLETED,
+        },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
+              },
+            },
+          },
+        },
+      });
+
+      return {
+        goal: this.formatGoal(updated, new Date()),
+        savedUsed: toNumber(saved),
+        actualAmount: toNumber(actual),
+        surplusReturned,
+        shortfallPaid,
+      };
     });
   }
 

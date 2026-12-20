@@ -734,6 +734,7 @@ export default function TransactionsPage() {
                 tx.type === "INCOME" || tx.type === "RESALE_SALE";
               const isEditable =
                 !isAdjustment &&
+                tx.scope !== "TRANSFER" &&
                 (tx.type === "INCOME" || tx.type === "EXPENSE");
               const isConfirming = confirmDeleteId === tx.id;
               const isBusy = busyId === tx.id;

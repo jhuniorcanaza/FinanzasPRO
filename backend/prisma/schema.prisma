@@ -319,6 +319,8 @@ model Goal {
   name          String
   targetAmount  Decimal    @map("target_amount") @db.Decimal(12, 2)
   currentAmount Decimal    @default(0) @map("current_amount") @db.Decimal(12, 2)
+  spentAmount   Decimal?   @map("spent_amount") @db.Decimal(12, 2)
+  purchasedAt   DateTime?  @map("purchased_at") @db.Timestamptz(6)
   currency      Currency   @default(BOB)
   targetDate    DateTime   @map("target_date") @db.Timestamptz(6)
   status        GoalStatus @default(ACTIVE)

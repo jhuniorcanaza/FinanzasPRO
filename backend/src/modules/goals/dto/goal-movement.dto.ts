@@ -67,3 +67,33 @@ export class WithdrawGoalDto {
   @MaxLength(140)
   notes?: string;
 }
+
+export class SpendGoalDto {
+  @ApiPropertyOptional({
+    example: 4800,
+    description:
+      'Costo real de la compra/meta. Si se omite, se usa el 100% de lo ahorrado en la meta.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'El monto gastado debe ser válido (máximo 2 decimales).' },
+  )
+  @Min(0.01, { message: 'El monto gastado debe ser mayor a 0.' })
+  actualAmount?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Cuenta donde vuelve el sobrante (si salió más barato) o desde donde se cubre la diferencia (si costó más).',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'Cuenta inválida.' })
+  accountId?: string;
+
+  @ApiPropertyOptional({ example: 'Celular comprado en tienda oficial' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  notes?: string;
+}

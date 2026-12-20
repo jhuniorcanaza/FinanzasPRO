@@ -502,8 +502,13 @@ export async function exportExecutivePdfReport(
       margin: { left: margin, right: margin },
       head: [["Objetivo", "Ahorrado", "Meta", "Avance", "Cuota Diaria", "Falta"]],
       body: data.goals.map((g) => [
-        g.name,
-        formatMoney(g.currentAmount, g.currency),
+        g.isPurchased || g.purchasedAt ? `${g.name} (Comprada)` : g.name,
+        formatMoney(
+          g.isPurchased || g.purchasedAt
+            ? (g.spentAmount ?? g.targetAmount)
+            : g.currentAmount,
+          g.currency,
+        ),
         formatMoney(g.targetAmount, g.currency),
         `${g.progressPercent}%`,
         formatMoney(g.requiredPerDay, g.currency),
@@ -1791,8 +1796,12 @@ export async function exportFullExcelReport(
     data.goals.forEach((g, idx) => {
       const row = wsGoals.addRow([
         g.name,
-        GOAL_STATUS_LABELS[g.status] || g.status,
-        g.currentAmount,
+        g.isPurchased || g.purchasedAt
+          ? "Lograda y comprada"
+          : GOAL_STATUS_LABELS[g.status] || g.status,
+        g.isPurchased || g.purchasedAt
+          ? (g.spentAmount ?? g.targetAmount)
+          : g.currentAmount,
         g.targetAmount,
         g.remainingAmount,
         g.progressPercent / 100,

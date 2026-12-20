@@ -238,9 +238,9 @@ html[data-theme="light"] .hover\:border-slate-600:hover,
 html[data-theme="light"] .hover\:border-slate-500:hover {
   border-color: #94a3b8 !important;
 }
-html[data-theme="light"] .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
-html[data-theme="light"] .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #eef2f6 !important;
+html[data-theme="light"] .divide-slate-800 > *,
+html[data-theme="light"] .divide-slate-800\/80 > * {
+  border-color: #e2e8f0 !important;
 }
 
 /* Primary ink typography (protecting solid colored buttons, badges & category circles) */

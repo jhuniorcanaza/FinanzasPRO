@@ -17,7 +17,11 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
-import { ContributeGoalDto, WithdrawGoalDto } from './dto/goal-movement.dto';
+import {
+  ContributeGoalDto,
+  SpendGoalDto,
+  WithdrawGoalDto,
+} from './dto/goal-movement.dto';
 import { CreateGoalDto, UpdateGoalDto } from './dto/goal.dto';
 import {
   CreateRecurringExpenseDto,
@@ -87,6 +91,19 @@ export class GoalsController {
     @Body() dto: WithdrawGoalDto,
   ) {
     return this.goalsService.withdraw(user.id, id, dto);
+  }
+
+  @Post(':id/spend')
+  @ApiOperation({
+    summary:
+      'Disponer del ahorro para comprar/concretar la meta (devuelve sobrante o cubre diferencia y cierra la meta como comprada)',
+  })
+  spend(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SpendGoalDto,
+  ) {
+    return this.goalsService.spend(user.id, id, dto);
   }
 
   @Delete(':id')

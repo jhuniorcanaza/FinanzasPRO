@@ -17,8 +17,10 @@ import {
   Plus,
   Receipt,
   ShieldCheck,
+  ShoppingBag,
   Target,
   Trash2,
+  Trophy,
 } from "lucide-react";
 import { GoalFormModal } from "@/components/goals/GoalFormModal";
 import { GoalIcon } from "@/components/goals/GoalIcon";
@@ -80,9 +82,9 @@ export default function GoalsPage() {
   const [goalFormOpen, setGoalFormOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<GoalItem | null>(null);
   const [movementGoal, setMovementGoal] = useState<GoalItem | null>(null);
-  const [movementMode, setMovementMode] = useState<"contribute" | "withdraw">(
-    "contribute",
-  );
+  const [movementMode, setMovementMode] = useState<
+    "contribute" | "withdraw" | "spend"
+  >("contribute");
   const [showFormulaInfo, setShowFormulaInfo] = useState(false);
 
   // Confirmations
@@ -503,6 +505,9 @@ export default function GoalsPage() {
             ) : (
               <div className="grid gap-4 md:grid-cols-2">
                 {overview.goals.map((goal) => {
+                  const isPurchased = Boolean(
+                    goal.isPurchased || goal.purchasedAt,
+                  );
                   const isCompleted = goal.status === "COMPLETED";
                   const isPaused = goal.status === "PAUSED";
                   const confirming = confirmDeleteGoalId === goal.id;
@@ -554,7 +559,7 @@ export default function GoalsPage() {
                         </div>
 
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                             isCompleted
                               ? "bg-emerald-500/20 text-emerald-300"
                               : isPaused
@@ -562,11 +567,14 @@ export default function GoalsPage() {
                                 : "bg-sky-500/15 text-sky-300"
                           }`}
                         >
-                          {isCompleted
-                            ? "¡Completado!"
-                            : isPaused
-                              ? "Pausado"
-                              : `${goal.progressPercent}%`}
+                          {isPurchased && <Trophy className="h-3 w-3" />}
+                          {isPurchased
+                            ? "Lograda y comprada"
+                            : isCompleted
+                              ? "¡Meta cumplida!"
+                              : isPaused
+                                ? "Pausado"
+                                : `${goal.progressPercent}%`}
                         </span>
                       </div>
 
@@ -574,10 +582,21 @@ export default function GoalsPage() {
                       <div className="mt-4 space-y-1.5">
                         <div className="flex items-baseline justify-between text-xs">
                           <span className="font-bold text-white">
-                            {formatMoney(goal.currentAmount, goal.currency)}
+                            {isPurchased
+                              ? `Comprada por ${formatMoney(goal.spentAmount ?? goal.targetAmount, goal.currency)}`
+                              : formatMoney(goal.currentAmount, goal.currency)}
                           </span>
                           <span className="text-slate-400">
-                            de {formatMoney(goal.targetAmount, goal.currency)}
+                            {isPurchased && goal.purchasedAt
+                              ? new Date(goal.purchasedAt).toLocaleDateString(
+                                  "es-BO",
+                                  {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  },
+                                )
+                              : `de ${formatMoney(goal.targetAmount, goal.currency)}`}
                           </span>
                         </div>
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
@@ -636,11 +655,13 @@ export default function GoalsPage() {
 
                       {/* Actions */}
                       {confirming ? (
-                        <div className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-xs">
+                        <div className="mt-4 flex flex-col gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
                           <span className="text-rose-200">
-                            ¿Eliminar este objetivo?
+                            {goal.currentAmount > 0
+                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency)} apartados. Retíralos antes si deseas recuperarlos. ¿Borrar?`
+                              : "¿Eliminar este objetivo?"}
                           </span>
-                          <div className="flex gap-1.5">
+                          <div className="flex shrink-0 gap-1.5">
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteGoalId(null)}
@@ -660,7 +681,7 @@ export default function GoalsPage() {
                         </div>
                       ) : (
                         <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-3.5">
-                          {!isCompleted && (
+                          {!isCompleted && !isPurchased && (
                             <button
                               type="button"
                               onClick={() => {
@@ -674,7 +695,27 @@ export default function GoalsPage() {
                             </button>
                           )}
 
-                          {goal.currentAmount > 0 && (
+                          {!isPurchased && goal.currentAmount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMovementGoal(goal);
+                                setMovementMode("spend");
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                                isCompleted
+                                  ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                                  : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                              }`}
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" />
+                              {isCompleted
+                                ? "Usar ahorro / Comprar meta"
+                                : "Usar ahorro"}
+                            </button>
+                          )}
+
+                          {!isPurchased && goal.currentAmount > 0 && (
                             <button
                               type="button"
                               onClick={() => {
@@ -684,23 +725,32 @@ export default function GoalsPage() {
                               className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                             >
                               <ArrowDownLeft className="h-3.5 w-3.5" />
-                              Retirar
+                              Retirar a cuenta
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingGoal(goal);
-                              setGoalFormOpen(true);
-                            }}
-                            className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                            title="Editar objetivo"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
+                          {isPurchased && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Ahorro disfrutado
+                            </span>
+                          )}
 
-                          {!isCompleted && (
+                          {!isPurchased && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGoal(goal);
+                                setGoalFormOpen(true);
+                              }}
+                              className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                              title="Editar objetivo"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
+                          {!isCompleted && !isPurchased && (
                             <button
                               type="button"
                               disabled={isBusy}
@@ -719,7 +769,7 @@ export default function GoalsPage() {
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteGoalId(goal.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                            className={`${isPurchased ? "ml-auto" : ""} rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400`}
                             title="Eliminar objetivo"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

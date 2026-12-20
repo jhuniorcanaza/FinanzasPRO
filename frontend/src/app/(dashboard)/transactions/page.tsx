@@ -110,6 +110,7 @@ export default function TransactionsPage() {
         "/transactions?period=month&scope=ALL&limit=60",
       ),
   );
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -140,20 +141,44 @@ export default function TransactionsPage() {
     setCategories(cats);
   }, []);
 
+  const buildTxParams = useCallback(
+    (page = 1) => {
+      const params = new URLSearchParams();
+      params.set("period", period);
+      params.set("scope", scope);
+      params.set("limit", "60");
+      if (page > 1) params.set("page", String(page));
+      if (accountFilter) params.set("accountId", accountFilter);
+      if (categoryFilter) params.set("categoryId", categoryFilter);
+      if (typeFilter) params.set("type", typeFilter);
+      if (search.trim()) params.set("search", search.trim());
+      if (period === "custom") {
+        const startIso = toStartOfDayIso(customStart);
+        const endIso = toEndOfDayIso(customEnd);
+        if (startIso) params.set("startDate", startIso);
+        if (endIso) params.set("endDate", endIso);
+      }
+      return params;
+    },
+    [
+      period,
+      scope,
+      accountFilter,
+      categoryFilter,
+      typeFilter,
+      search,
+      customStart,
+      customEnd,
+    ],
+  );
+
   const loadTransactions = useCallback(async () => {
     if (period === "custom" && customStart && customEnd && customStart > customEnd) {
       setError('La fecha "Desde" no puede ser mayor que "Hasta".');
       return;
     }
 
-    const params = new URLSearchParams();
-    params.set("period", period);
-    params.set("scope", scope);
-    params.set("limit", "60");
-    if (accountFilter) params.set("accountId", accountFilter);
-    if (categoryFilter) params.set("categoryId", categoryFilter);
-    if (typeFilter) params.set("type", typeFilter);
-    if (search.trim()) params.set("search", search.trim());
+    const params = buildTxParams(1);
 
     const analyticsParams = new URLSearchParams();
     analyticsParams.set("period", period);
@@ -163,14 +188,8 @@ export default function TransactionsPage() {
     if (period === "custom") {
       const startIso = toStartOfDayIso(customStart);
       const endIso = toEndOfDayIso(customEnd);
-      if (startIso) {
-        params.set("startDate", startIso);
-        analyticsParams.set("startDate", startIso);
-      }
-      if (endIso) {
-        params.set("endDate", endIso);
-        analyticsParams.set("endDate", endIso);
-      }
+      if (startIso) analyticsParams.set("startDate", startIso);
+      if (endIso) analyticsParams.set("endDate", endIso);
     }
 
     const [list, stats] = await Promise.all([
@@ -181,17 +200,41 @@ export default function TransactionsPage() {
     ]);
     setTxRes(list);
     setAnalytics(stats);
-  }, [
-    period,
-    customStart,
-    customEnd,
-    scope,
-    accountFilter,
-    categoryFilter,
-    typeFilter,
-    search,
-    currency,
-  ]);
+  }, [buildTxParams, period, customStart, customEnd, currency]);
+
+  async function handleLoadMore() {
+    if (!txRes || loadingMore) return;
+    if (txRes.pagination.page >= txRes.pagination.totalPages) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const nextPage = txRes.pagination.page + 1;
+      const params = buildTxParams(nextPage);
+      const nextRes = await apiFetch<TransactionsResponse>(
+        `/transactions?${params.toString()}`,
+      );
+      setTxRes((prev) => {
+        if (!prev) return nextRes;
+        const seen = new Set(prev.items.map((item) => item.id));
+        const merged = [
+          ...prev.items,
+          ...nextRes.items.filter((item) => !seen.has(item.id)),
+        ];
+        return {
+          ...nextRes,
+          items: merged,
+        };
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudieron cargar más movimientos.",
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -611,8 +654,9 @@ export default function TransactionsPage() {
               Historial de movimientos
             </h2>
             <p className="text-xs text-slate-400">
-              {txRes?.pagination.total ?? 0} registros encontrados con tus
-              filtros.
+              {txRes && txRes.items.length < txRes.pagination.total
+                ? `Mostrando ${txRes.items.length} de ${txRes.pagination.total} registros con tus filtros.`
+                : `${txRes?.pagination.total ?? 0} registros encontrados con tus filtros.`}
             </p>
           </div>
 
@@ -908,6 +952,31 @@ export default function TransactionsPage() {
             })}
           </div>
         )}
+
+        {/* Load more pagination button when more than 60 records match */}
+        {!loading &&
+          txRes &&
+          txRes.pagination.page < txRes.pagination.totalPages && (
+            <div className="mt-4 flex flex-col items-center gap-2 border-t border-slate-800/80 pt-4">
+              <p className="text-xs text-slate-400">
+                Mostrando {txRes.items.length} de {txRes.pagination.total}{" "}
+                movimientos
+              </p>
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={handleLoadMore}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white disabled:opacity-50"
+              >
+                {loadingMore && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                )}
+                {loadingMore
+                  ? "Cargando más..."
+                  : `Cargar más movimientos (${txRes.pagination.total - txRes.items.length} restantes)`}
+              </button>
+            </div>
+          )}
       </section>
 
       {/* Modals */}

@@ -113,7 +113,7 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 
 const FINANCE_KEYWORDS_REGEX =
-  /\b(bs|bob|usd|dolar|dólar|bolivian|gast|ingres|pag|compr|vend|venta|gananc|margen|roi|deud|prest|deb|cuent|banc|bcp|uni[oó]n|bnb|mercantil|ganadero|fiero|fie|yape|tigo|efectivo|qr|traspas|transfer|retir|meta|objetiv|ahorr|presupuest|l[ií]mite|recordatori|pasaj|micro|trufi|taxi|comida|almuerz|cena|desayun|caf[eé]|internet|luz|agua|alquiler|inventario|stock|equipo|celular|parlante|alexa|plata|dinero|saldo|capital|cuot|fijo|finly|ganar|cuesta|precio|cobrar|abono|sueldo|salario|propina)\b/i;
+  /\b(bs|bob|usd|dolar|dólar|bolivian|gast|ingres|pag|compr|vend|venta|gananc|margen|roi|deud|prest|deb|cuent|banc|bcp|uni[oó]n|bnb|mercantil|ganadero|fiero|fie|yape|tigo|efectivo|qr|traspas|transfer|retir|meta|objetiv|ahorr|presupuest|l[ií]mite|recordatori|pasaj|micro|trufi|taxi|comida|almuerz|cena|desayun|caf[eé]|internet|luz|agua|gas|alquiler|servici|factur|vencid|atrasad|inventario|stock|equipo|celular|parlante|alexa|plata|dinero|saldo|capital|cuot|fijo|finly|ganar|cuesta|precio|cobrar|abono|sueldo|salario|propina)\b/i;
 
 const OBVIOUS_OFF_TOPIC_REGEX =
   /\b(presidente|alcalde|diputad|elecciones|pol[ií]tica|chiste|adivinanza|poema|canci[oó]n|cuento|hor[oó]scopo|receta de|mundial|f[uú]tbol|partido de|clima en|temperatura en|qui[eé]n gan[oó]|qui[eé]n descubri[oó]|capital de |traduce al ingl|c[oó]digo en python|c[oó]digo en javascript|programa en|actriz|actor|pel[ií]cula|novela|anime|videojuego)\b/i;
@@ -445,6 +445,29 @@ export class AiService {
                   remaining: g.remainingAmount,
                   requiredPerDay: g.requiredPerDay,
                   daysRemaining: g.daysRemaining,
+                })),
+              purchasedGoals: goalsOverview.goals
+                .filter((g) => g.isPurchased)
+                .slice(0, 6)
+                .map((g) => ({
+                  name: g.name,
+                  spentAmount: g.spentAmount ?? g.targetAmount,
+                  purchasedAt: g.purchasedAt
+                    ? formatLocalDateKey(g.purchasedAt, tz)
+                    : null,
+                })),
+              recurringServices: goalsOverview.recurringExpenses
+                .filter((s) => s.isActive)
+                .slice(0, 15)
+                .map((s) => ({
+                  name: s.name,
+                  billingType: s.billingType,
+                  monthlyEstimate: s.amount,
+                  billStatus: s.billStatus,
+                  unpaidMonthsCount: s.unpaidMonthsCount,
+                  estimatedDueTotal: s.estimatedDueTotal,
+                  nextDueDate: formatLocalDateKey(s.nextDueDate, tz),
+                  daysUntilDue: s.daysUntilDue,
                 })),
             }
           : null,

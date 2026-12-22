@@ -5,8 +5,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Flame,
   Loader2,
   Pencil,
@@ -15,6 +20,7 @@ import {
   Repeat,
   Target,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { PayBillModal } from "@/components/bills/PayBillModal";
 import { RecurringExpenseModal } from "@/components/goals/RecurringExpenseModal";
@@ -68,6 +74,18 @@ export default function BillsPage() {
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+
+  async function handleCopyField(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+    } catch {}
+  }
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -421,6 +439,12 @@ export default function BillsPage() {
                             </>
                           )}
                         </span>
+                        {item.isAutoDebit && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-300">
+                            <Zap className="h-2.5 w-2.5" />
+                            Débito automático
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -481,8 +505,86 @@ export default function BillsPage() {
                     </div>
                   </div>
 
-                  {(item.lastPaidAt || item.notes) && (
+                  {/* Copyable Service Details (NUS, N° Cuenta, Instancia, ID Usuario, Contraseña) */}
+                  {item.serviceDetails && item.serviceDetails.length > 0 && (
+                    <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5">
+                      {item.serviceDetails.map((d, idx) => {
+                        const fieldKey = `${item.id}-${idx}-${d.label}`;
+                        const isSecret = Boolean(d.secret);
+                        const isRevealed = Boolean(revealedKeys[fieldKey]);
+                        return (
+                          <div
+                            key={fieldKey}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="text-slate-400">
+                                {d.label}:{" "}
+                              </span>
+                              <span className="font-mono font-semibold text-white">
+                                {isSecret && !isRevealed ? "••••••" : d.value}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {isSecret && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedKeys((prev) => ({
+                                      ...prev,
+                                      [fieldKey]: !prev[fieldKey],
+                                    }))
+                                  }
+                                  className="rounded p-1 text-slate-400 hover:text-white"
+                                  title={isRevealed ? "Ocultar" : "Mostrar"}
+                                >
+                                  {isRevealed ? (
+                                    <EyeOff className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Eye className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyField(fieldKey, d.value)
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
+                              >
+                                {copiedKey === fieldKey ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-400" />
+                                    Copiado
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    Copiar
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {(item.lastPaidAt || item.notes || item.accountId) && (
                     <div className="mt-3 space-y-1 rounded-xl border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
+                      {item.accountId && (
+                        <p>
+                          {item.isAutoDebit
+                            ? "Cargo automático en: "
+                            : "Cuenta habitual: "}
+                          <strong className="text-slate-200">
+                            {accountsRes?.accounts.find(
+                              (a) => a.id === item.accountId,
+                            )?.name ?? "Cuenta asociada"}
+                          </strong>
+                        </p>
+                      )}
                       {item.lastPaidAt && (
                         <p>
                           Último pago:{" "}
@@ -503,15 +605,29 @@ export default function BillsPage() {
 
                 {/* Actions */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3.5">
-                  <button
-                    type="button"
-                    disabled={!item.isActive}
-                    onClick={() => setPayingBill(item)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
-                  >
-                    <CreditCard className="h-3.5 w-3.5" />
-                    Registrar pago
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!item.isActive}
+                      onClick={() => setPayingBill(item)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      Registrar pago
+                    </button>
+                    {item.paymentUrl && (
+                      <a
+                        href={item.paymentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                        title="Abrir portal de pago en línea"
+                      >
+                        Pagar en línea
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
 
                   {isConfirming ? (
                     <div className="flex items-center gap-1.5 text-xs">
@@ -574,6 +690,7 @@ export default function BillsPage() {
       <RecurringExpenseModal
         open={formOpen}
         expenseToEdit={editingBill}
+        accounts={accountsRes?.accounts ?? []}
         defaultCurrency={currency}
         onClose={() => setFormOpen(false)}
         onSaved={(msg) => {

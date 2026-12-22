@@ -5,14 +5,44 @@ const AVATARS_BUCKET = "avatars";
 const RECEIPTS_BUCKET = "receipts";
 const MAX_RESALE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_AVATAR_BYTES = 3 * 1024 * 1024; // 3 MB
-const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024; // 10 MB (PDF + high-res QR screenshots)
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ALLOWED_RECEIPT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+];
 
 const signedReceiptCache = new Map<string, { url: string; expiresAt: number }>();
 
+export function isPdfReceiptPath(path?: string | null): boolean {
+  if (!path) return false;
+  return path.split("?")[0].trim().toLowerCase().endsWith(".pdf");
+}
+
+export function parseReceiptPaths(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function joinReceiptPaths(paths: string[]): string | null {
+  const cleaned = Array.from(
+    new Set(paths.map((p) => p.trim()).filter(Boolean)),
+  ).slice(0, 3);
+  return cleaned.length > 0 ? cleaned.join("|") : null;
+}
+
 function buildValidatedUploadPath(userId: string, file: File): string {
-  const ext =
-    file.type === "image/png"
+  const isPdf =
+    file.type === "application/pdf" ||
+    file.name.toLowerCase().endsWith(".pdf");
+  const ext = isPdf
+    ? "pdf"
+    : file.type === "image/png"
       ? "png"
       : file.type === "image/webp"
         ? "webp"
@@ -21,11 +51,26 @@ function buildValidatedUploadPath(userId: string, file: File): string {
 }
 
 function assertValidImage(file: File, maxBytes: number, maxLabel: string) {
-  if (!ALLOWED_TYPES.includes(file.type)) {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
     throw new Error("Solo se permiten imágenes JPG, PNG o WebP.");
   }
   if (file.size > maxBytes) {
     throw new Error(`La imagen supera el límite de ${maxLabel}.`);
+  }
+}
+
+function assertValidReceipt(file: File) {
+  const isPdfByName = file.name.toLowerCase().endsWith(".pdf");
+  const isValidType =
+    ALLOWED_RECEIPT_TYPES.includes(file.type) ||
+    (isPdfByName && (!file.type || file.type === "application/octet-stream"));
+  if (!isValidType) {
+    throw new Error(
+      "Formato no permitido. Adjunta una imagen (JPG, PNG, WebP) o factura en PDF.",
+    );
+  }
+  if (file.size > MAX_RECEIPT_BYTES) {
+    throw new Error("El archivo supera el límite de 10 MB.");
   }
 }
 
@@ -103,12 +148,12 @@ export async function deleteAvatarPhotoByUrl(
 }
 
 /**
- * Sube un comprobante / captura QR al bucket PRIVADO `receipts` (solo accesible
- * por el titular autenticado mediante URL firmada temporal).
+ * Sube un comprobante (imagen QR o factura PDF) al bucket PRIVADO `receipts`
+ * (solo accesible por el titular autenticado mediante URL firmada temporal).
  * Retorna la ruta interna `<userId>/<archivo>` para guardar en `receipt_url`.
  */
 export async function uploadReceiptPhoto(file: File): Promise<string> {
-  assertValidImage(file, MAX_RECEIPT_BYTES, "5 MB");
+  assertValidReceipt(file);
 
   const supabase = createClient();
   const {
@@ -120,12 +165,19 @@ export async function uploadReceiptPhoto(file: File): Promise<string> {
   }
 
   const filePath = buildValidatedUploadPath(session.user.id, file);
+  const contentType =
+    file.type && ALLOWED_RECEIPT_TYPES.includes(file.type)
+      ? file.type
+      : file.name.toLowerCase().endsWith(".pdf")
+        ? "application/pdf"
+        : "image/jpeg";
+
   const { error } = await supabase.storage
     .from(RECEIPTS_BUCKET)
     .upload(filePath, file, {
       cacheControl: "3600",
       upsert: false,
-      contentType: file.type,
+      contentType,
     });
 
   if (error) {
@@ -135,6 +187,8 @@ export async function uploadReceiptPhoto(file: File): Promise<string> {
   return filePath;
 }
 
+export const uploadReceiptFile = uploadReceiptPhoto;
+
 /**
  * Obtiene una URL firmada temporal (1 hora) para visualizar un comprobante privado.
  */
@@ -142,11 +196,13 @@ export async function getReceiptSignedUrl(
   receiptPath?: string | null,
 ): Promise<string | null> {
   if (!receiptPath) return null;
-  if (receiptPath.startsWith("http://") || receiptPath.startsWith("https://")) {
-    return receiptPath;
+  const singlePath = parseReceiptPaths(receiptPath)[0];
+  if (!singlePath) return null;
+  if (singlePath.startsWith("http://") || singlePath.startsWith("https://")) {
+    return singlePath;
   }
 
-  const cached = signedReceiptCache.get(receiptPath);
+  const cached = signedReceiptCache.get(singlePath);
   if (cached && cached.expiresAt > Date.now() + 60_000) {
     return cached.url;
   }
@@ -154,13 +210,13 @@ export async function getReceiptSignedUrl(
   const supabase = createClient();
   const { data, error } = await supabase.storage
     .from(RECEIPTS_BUCKET)
-    .createSignedUrl(receiptPath, 3600);
+    .createSignedUrl(singlePath, 3600);
 
   if (error || !data?.signedUrl) {
     return null;
   }
 
-  signedReceiptCache.set(receiptPath, {
+  signedReceiptCache.set(singlePath, {
     url: data.signedUrl,
     expiresAt: Date.now() + 55 * 60_000,
   });
@@ -170,11 +226,16 @@ export async function getReceiptSignedUrl(
 export async function deleteReceiptPhoto(
   receiptPath?: string | null,
 ): Promise<void> {
-  if (!receiptPath || receiptPath.startsWith("http")) return;
-  signedReceiptCache.delete(receiptPath);
+  const paths = parseReceiptPaths(receiptPath).filter(
+    (p) => !p.startsWith("http"),
+  );
+  if (paths.length === 0) return;
+  for (const p of paths) {
+    signedReceiptCache.delete(p);
+  }
   try {
     const supabase = createClient();
-    await supabase.storage.from(RECEIPTS_BUCKET).remove([receiptPath]);
+    await supabase.storage.from(RECEIPTS_BUCKET).remove(paths);
   } catch {
     // Limpieza best-effort
   }

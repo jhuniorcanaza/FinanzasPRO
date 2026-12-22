@@ -64,11 +64,11 @@ export class UpdateTransactionDto {
 
   @ApiPropertyOptional({
     nullable: true,
-    description: 'Ruta privada del comprobante / captura QR o null para quitarlo',
+    description: 'Ruta(s) privada(s) del comprobante QR / factura PDF o null para quitarlo',
   })
   @IsOptional()
   @ValidateIf((_obj, val) => val !== null)
   @IsString()
-  @MaxLength(500)
+  @MaxLength(1200)
   receiptUrl?: string | null;
 }

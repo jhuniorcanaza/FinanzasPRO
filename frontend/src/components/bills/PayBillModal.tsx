@@ -1,12 +1,28 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, CheckCircle2, Loader2, Receipt, Trash2, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  Loader2,
+  Plus,
+  Receipt,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import {
   deleteReceiptPhoto,
   getReceiptSignedUrl,
+  isPdfReceiptPath,
+  joinReceiptPaths,
   uploadReceiptPhoto,
 } from "@/lib/storage";
 import type { AccountItem, RecurringExpenseItem } from "@/types/finance";
@@ -37,8 +53,12 @@ export function PayBillModal({
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
   const [notes, setNotes] = useState("");
-  const [receiptPath, setReceiptPath] = useState<string | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [receiptPaths, setReceiptPaths] = useState<string[]>([]);
+  const [receiptPreviews, setReceiptPreviews] = useState<
+    Record<string, string>
+  >({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,10 +68,16 @@ export function PayBillModal({
     const defaultMonths = Math.max(1, Math.min(6, bill.unpaidMonthsCount || 1));
     setMonthsCovered(defaultMonths);
     setAmount(String(Number((bill.amount * defaultMonths).toFixed(2))));
-    setAccountId(matchingAccounts[0]?.id ?? "");
+    const preferredAcc =
+      bill.accountId && matchingAccounts.some((a) => a.id === bill.accountId)
+        ? bill.accountId
+        : (matchingAccounts[0]?.id ?? "");
+    setAccountId(preferredAcc);
     setNotes("");
-    setReceiptPath(null);
-    setReceiptPreview(null);
+    setReceiptPaths([]);
+    setReceiptPreviews({});
+    setCopiedKey(null);
+    setRevealedKeys({});
     setError(null);
   }, [bill, matchingAccounts]);
 
@@ -72,18 +98,42 @@ export function PayBillModal({
     }
   }
 
+  async function handleCopyValue(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+    } catch {}
+  }
+
   async function handleReceiptChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const remainingSlots = 3 - receiptPaths.length;
+    if (remainingSlots <= 0) {
+      setError("Puedes adjuntar como máximo 3 archivos (ej. QR + Factura PDF).");
+      return;
+    }
+
     setUploading(true);
     setError(null);
     try {
-      const uploaded = await uploadReceiptPhoto(file);
-      const signed = await getReceiptSignedUrl(uploaded);
-      if (receiptPath) void deleteReceiptPhoto(receiptPath);
-      setReceiptPath(uploaded);
-      setReceiptPreview(signed);
+      const uploadedList: string[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const uploaded = await uploadReceiptPhoto(file);
+        uploadedList.push(uploaded);
+        if (!isPdfReceiptPath(uploaded)) {
+          const signed = await getReceiptSignedUrl(uploaded);
+          if (signed) {
+            setReceiptPreviews((prev) => ({ ...prev, [uploaded]: signed }));
+          }
+        }
+      }
+      setReceiptPaths((prev) => [...prev, ...uploadedList].slice(0, 3));
     } catch (err) {
       setError(
         err instanceof Error
@@ -93,6 +143,11 @@ export function PayBillModal({
     } finally {
       setUploading(false);
     }
+  }
+
+  function handleRemoveAttachment(pathToRemove: string) {
+    void deleteReceiptPhoto(pathToRemove);
+    setReceiptPaths((prev) => prev.filter((p) => p !== pathToRemove));
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -115,6 +170,8 @@ export function PayBillModal({
       return;
     }
 
+    const serializedReceipts = joinReceiptPaths(receiptPaths);
+
     setSubmitting(true);
     try {
       await apiFetch(`/goals/recurring/${bill.id}/pay`, {
@@ -124,7 +181,7 @@ export function PayBillModal({
           accountId,
           monthsCovered,
           ...(notes.trim() ? { notes: notes.trim() } : {}),
-          ...(receiptPath ? { receiptUrl: receiptPath } : {}),
+          ...(serializedReceipts ? { receiptUrl: serializedReceipts } : {}),
         }),
       });
       onPaid(
@@ -140,9 +197,11 @@ export function PayBillModal({
     }
   }
 
+  const serviceDetails = bill.serviceDetails ?? [];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs sm:p-4">
-      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
         <div className="mb-4 flex items-start justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-white">
@@ -157,11 +216,93 @@ export function PayBillModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Quick Portal & Copyable Service Credentials inside Pay Modal */}
+        {(bill.paymentUrl || serviceDetails.length > 0) && (
+          <div className="mb-4 space-y-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-sky-300">
+                Datos rápidos para pagar
+              </p>
+              {bill.paymentUrl && (
+                <a
+                  href={bill.paymentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition hover:opacity-90"
+                >
+                  Pagar en línea
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+            {serviceDetails.length > 0 && (
+              <div className="space-y-1.5">
+                {serviceDetails.map((d, idx) => {
+                  const key = `${idx}-${d.label}`;
+                  const isSecret = Boolean(d.secret);
+                  const revealed = Boolean(revealedKeys[key]);
+                  return (
+                    <div
+                      key={key}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/70 px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="min-w-0 truncate">
+                        <span className="text-slate-400">{d.label}: </span>
+                        <span className="font-mono font-bold text-white">
+                          {isSecret && !revealed ? "••••••" : d.value}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isSecret && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedKeys((prev) => ({
+                                ...prev,
+                                [key]: !prev[key],
+                              }))
+                            }
+                            className="rounded p-1 text-slate-400 hover:text-white"
+                            title={revealed ? "Ocultar" : "Mostrar"}
+                          >
+                            {revealed ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCopyValue(key, d.value)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-200 hover:border-emerald-500/60 hover:text-white"
+                        >
+                          {copiedKey === key ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Months covered selector */}
@@ -188,7 +329,8 @@ export function PayBillModal({
             {bill.unpaidMonthsCount > 1 && (
               <p className="mt-1.5 text-[11px] text-amber-300">
                 Tienes {bill.unpaidMonthsCount} meses pendientes acumulados. Al
-                pagarlos juntos, tu próximo vencimiento avanzará automáticamente.
+                pagarlos juntos, tu próximo vencimiento avanzará
+                automáticamente.
               </p>
             )}
           </div>
@@ -247,50 +389,68 @@ export function PayBillModal({
               maxLength={250}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ej. Factura nov + dic pagada por QR"
+              placeholder="Ej. Factura dic pagada por QR en portal"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
 
-          {/* Optional QR Receipt */}
-          <div>
+          {/* Optional Image QR and/or PDF Invoice (up to 3 attachments) */}
+          <div className="space-y-2">
             <input
               ref={fileRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              multiple
+              accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={handleReceiptChange}
               className="hidden"
             />
-            {receiptPath ? (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {receiptPreview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={receiptPreview}
-                      alt="Comprobante"
-                      className="h-10 w-10 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <Receipt className="h-5 w-5 text-emerald-400" />
-                  )}
-                  <span className="truncate text-xs font-medium text-emerald-300">
-                    Comprobante QR adjunto
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void deleteReceiptPhoto(receiptPath);
-                    setReceiptPath(null);
-                    setReceiptPreview(null);
-                  }}
-                  className="rounded-lg p-1.5 text-slate-400 hover:text-rose-400"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+
+            {receiptPaths.length > 0 && (
+              <div className="space-y-2">
+                {receiptPaths.map((p, idx) => {
+                  const pdf = isPdfReceiptPath(p);
+                  const preview = receiptPreviews[p];
+                  return (
+                    <div
+                      key={p}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {pdf ? (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                            <FileText className="h-5 w-5" />
+                          </div>
+                        ) : preview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={preview}
+                            alt="Comprobante"
+                            className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <Receipt className="h-5 w-5 text-emerald-400" />
+                        )}
+                        <span className="truncate text-xs font-medium text-emerald-300">
+                          {pdf
+                            ? `Factura PDF #${idx + 1} adjunta`
+                            : `Captura QR / Imagen #${idx + 1} adjunta`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAttachment(p)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:text-rose-400"
+                        title="Quitar archivo"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
+            )}
+
+            {receiptPaths.length < 3 && (
               <button
                 type="button"
                 disabled={uploading}
@@ -300,12 +460,17 @@ export function PayBillModal({
                 {uploading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-                    Subiendo comprobante...
+                    Subiendo archivo...
+                  </>
+                ) : receiptPaths.length > 0 ? (
+                  <>
+                    <Plus className="h-4 w-4 text-emerald-400" />
+                    Adjuntar otro (Factura PDF o Imagen QR)
                   </>
                 ) : (
                   <>
                     <Camera className="h-4 w-4 text-emerald-400" />
-                    Adjuntar factura o captura QR (opcional)
+                    Adjuntar Factura PDF, Imagen QR o ambos (opcional)
                   </>
                 )}
               </button>
@@ -328,8 +493,8 @@ export function PayBillModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || uploading || insufficient || !accountId}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              disabled={submitting || uploading || insufficient}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
               {submitting ? "Registrando..." : "Confirmar pago"}

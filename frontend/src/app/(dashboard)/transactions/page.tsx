@@ -37,7 +37,11 @@ import {
 } from "@/lib/dateRange";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { exportTransactionsExcel } from "@/lib/reports";
-import { deleteReceiptPhoto } from "@/lib/storage";
+import {
+  deleteReceiptPhoto,
+  isPdfReceiptPath,
+  parseReceiptPaths,
+} from "@/lib/storage";
 import type {
   AccountsResponse,
   CategoryItem,
@@ -856,23 +860,32 @@ export default function TransactionsPage() {
                             Ajuste de saldo
                           </span>
                         )}
-                        {tx.receiptUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setViewingReceipt({
-                                path: tx.receiptUrl!,
-                                title: tx.description,
-                                subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
-                            title="Ver comprobante / captura QR"
-                          >
-                            <Receipt className="h-3 w-3" />
-                            Comprobante
-                          </button>
-                        )}
+                        {tx.receiptUrl && (() => {
+                          const files = parseReceiptPaths(tx.receiptUrl);
+                          const label =
+                            files.length > 1
+                              ? `${files.length} archivos`
+                              : isPdfReceiptPath(files[0])
+                                ? "Factura PDF"
+                                : "Comprobante";
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingReceipt({
+                                  path: tx.receiptUrl!,
+                                  title: tx.description,
+                                  subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                              title="Ver comprobante / factura"
+                            >
+                              <Receipt className="h-3 w-3" />
+                              {label}
+                            </button>
+                          );
+                        })()}
                       </div>
                       <p className="truncate text-xs text-slate-400">
                         <span style={{ color: tx.account.color }}>

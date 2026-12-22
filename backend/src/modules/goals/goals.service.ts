@@ -32,6 +32,72 @@ import {
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 
+export interface ServiceDetailItem {
+  label: string;
+  value: string;
+  secret?: boolean;
+}
+
+function sanitizePaymentUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('bad protocol');
+    }
+    return parsed.toString();
+  } catch {
+    throw new BadRequestException(
+      'El enlace de pago en línea no es una URL válida (ej. https://...).',
+    );
+  }
+}
+
+function parseServiceDetails(raw: unknown): ServiceDetailItem[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: ServiceDetailItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
+    const value = typeof rec.value === 'string' ? rec.value.trim() : '';
+    if (!label || !value) continue;
+    cleaned.push({
+      label: label.slice(0, 50),
+      value: value.slice(0, 120),
+      ...(rec.secret === true ? { secret: true } : {}),
+    });
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
+}
+
+function sanitizeReceiptPaths(
+  userId: string,
+  raw?: string | null,
+): string | null {
+  if (!raw) return null;
+  const segments = raw
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return null;
+  if (segments.length > 3) {
+    throw new BadRequestException('Puedes adjuntar como máximo 3 archivos.');
+  }
+  for (const seg of segments) {
+    if (seg.includes('..') || !seg.startsWith(`${userId}/`)) {
+      throw new BadRequestException('Ruta de comprobante inválida.');
+    }
+  }
+  return segments.join('|');
+}
+
 function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   if (value === null || value === undefined) return 0;
   return Number(Number(value).toFixed(2));
@@ -307,6 +373,10 @@ export class GoalsService {
         lastPaidAt: r.lastPaidAt,
         lastPaidAmount:
           r.lastPaidAmount !== null ? toNumber(r.lastPaidAmount) : null,
+        paymentUrl: r.paymentUrl,
+        isAutoDebit: r.isAutoDebit,
+        serviceDetails: parseServiceDetails(r.serviceDetails),
+        accountId: r.accountId,
         notes: r.notes,
         isActive: r.isActive,
         ...metrics,
@@ -969,6 +1039,11 @@ export class GoalsService {
         currency: dto.currency ?? Currency.BOB,
         dayOfMonth,
         nextDueDate,
+        paymentUrl: sanitizePaymentUrl(dto.paymentUrl),
+        isAutoDebit: dto.isAutoDebit ?? false,
+        serviceDetails: parseServiceDetails(
+          dto.serviceDetails,
+        ) as unknown as Prisma.InputJsonValue,
         notes: dto.notes?.trim() || null,
         categoryId: dto.categoryId ?? null,
         accountId: dto.accountId ?? null,
@@ -983,6 +1058,7 @@ export class GoalsService {
         created.lastPaidAmount !== null
           ? toNumber(created.lastPaidAmount)
           : null,
+      serviceDetails: parseServiceDetails(created.serviceDetails),
     };
   }
 
@@ -1012,6 +1088,22 @@ export class GoalsService {
         ...(dto.nextDueDate !== undefined
           ? { nextDueDate: new Date(dto.nextDueDate) }
           : {}),
+        ...(dto.paymentUrl !== undefined
+          ? { paymentUrl: sanitizePaymentUrl(dto.paymentUrl) }
+          : {}),
+        ...(dto.isAutoDebit !== undefined
+          ? { isAutoDebit: dto.isAutoDebit }
+          : {}),
+        ...(dto.serviceDetails !== undefined
+          ? {
+              serviceDetails: parseServiceDetails(
+                dto.serviceDetails,
+              ) as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
+        ...(dto.accountId !== undefined
+          ? { accountId: dto.accountId || null }
+          : {}),
         ...(dto.notes !== undefined
           ? { notes: dto.notes ? dto.notes.trim() : null }
           : {}),
@@ -1026,6 +1118,7 @@ export class GoalsService {
         updated.lastPaidAmount !== null
           ? toNumber(updated.lastPaidAmount)
           : null,
+      serviceDetails: parseServiceDetails(updated.serviceDetails),
     };
   }
 
@@ -1040,14 +1133,7 @@ export class GoalsService {
     const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
     const tz = getTimeZoneBoundaries(timeZone, paidAt);
 
-    let safeReceiptUrl: string | null = null;
-    if (dto.receiptUrl?.trim()) {
-      const trimmed = dto.receiptUrl.trim();
-      if (trimmed.includes('..') || !trimmed.startsWith(`${userId}/`)) {
-        throw new BadRequestException('Ruta de comprobante inválida.');
-      }
-      safeReceiptUrl = trimmed;
-    }
+    const safeReceiptUrl = sanitizeReceiptPaths(userId, dto.receiptUrl);
 
     return this.prisma.$transaction(async (tx) => {
       const [bill, account] = await Promise.all([

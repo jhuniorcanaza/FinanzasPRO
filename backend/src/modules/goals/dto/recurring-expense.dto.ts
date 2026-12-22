@@ -2,6 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Currency } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -16,7 +18,28 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+
+export class ServiceDetailItemDto {
+  @ApiProperty({ example: 'Número de cuenta' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  label: string;
+
+  @ApiProperty({ example: '251786292' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  value: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  secret?: boolean;
+}
 
 export class CreateRecurringExpenseDto {
   @ApiProperty({ example: 'Internet Hogar' })
@@ -61,6 +84,31 @@ export class CreateRecurringExpenseDto {
   @IsOptional()
   @IsDateString({}, { message: 'Fecha de vencimiento inválida.' })
   nextDueDate?: string;
+
+  @ApiPropertyOptional({ example: 'https://tienda.nube.entel.bo/facturas' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  paymentUrl?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Marca si el servicio es de cobro/débito automático (ej. Google One, Netflix)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isAutoDebit?: boolean;
+
+  @ApiPropertyOptional({
+    type: [ServiceDetailItemDto],
+    description: 'Datos del servicio copiables (NUS, N° Cuenta, Instancia, ID Usuario, Contraseña)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ServiceDetailItemDto)
+  serviceDetails?: ServiceDetailItemDto[];
 
   @ApiPropertyOptional({ example: 'Código cliente / medidor 123456' })
   @IsOptional()
@@ -111,6 +159,32 @@ export class UpdateRecurringExpenseDto {
   @IsOptional()
   @IsDateString()
   nextDueDate?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null)
+  @IsString()
+  @MaxLength(300)
+  paymentUrl?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isAutoDebit?: boolean;
+
+  @ApiPropertyOptional({ type: [ServiceDetailItemDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ServiceDetailItemDto)
+  serviceDetails?: ServiceDetailItemDto[];
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_obj, val) => val !== null)
+  @IsUUID('4')
+  accountId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -164,10 +238,12 @@ export class PayRecurringExpenseDto {
   @MaxLength(250)
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'Ruta privada del comprobante QR en Supabase Storage' })
+  @ApiPropertyOptional({
+    description: 'Ruta(s) privada(s) de comprobante QR y/o factura PDF en Supabase Storage',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(500)
+  @MaxLength(1200)
   receiptUrl?: string;
 
   @ApiPropertyOptional()

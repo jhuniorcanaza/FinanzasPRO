@@ -55,10 +55,10 @@ export class CreateTransactionDto {
 
   @ApiPropertyOptional({
     example: 'user-uuid/1797199999-abc123.jpg',
-    description: 'Ruta privada del comprobante / captura QR en Supabase Storage',
+    description: 'Ruta(s) privada(s) del comprobante QR / factura PDF en Supabase Storage',
   })
   @IsOptional()
   @IsString()
-  @MaxLength(500)
+  @MaxLength(1200)
   receiptUrl?: string;
 }

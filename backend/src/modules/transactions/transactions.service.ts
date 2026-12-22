@@ -38,13 +38,21 @@ function sanitizeReceiptPath(
   raw?: string | null,
 ): string | null {
   if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  // Security: disallow traversal or cross-user paths; receipts must live under <userId>/
-  if (trimmed.includes('..') || !trimmed.startsWith(`${userId}/`)) {
-    throw new BadRequestException('Ruta de comprobante inválida.');
+  const segments = raw
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return null;
+  if (segments.length > 3) {
+    throw new BadRequestException('Puedes adjuntar como máximo 3 archivos.');
   }
-  return trimmed;
+  // Security: disallow traversal or cross-user paths; receipts must live under <userId>/
+  for (const seg of segments) {
+    if (seg.includes('..') || !seg.startsWith(`${userId}/`)) {
+      throw new BadRequestException('Ruta de comprobante inválida.');
+    }
+  }
+  return segments.join('|');
 }
 
 function resolveDateRange(

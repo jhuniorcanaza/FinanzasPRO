@@ -6,8 +6,10 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Camera,
+  FileText,
   Flame,
   Loader2,
+  Plus,
   Receipt,
   Trash2,
   X,
@@ -17,6 +19,9 @@ import { formatMoney } from "@/lib/format";
 import {
   deleteReceiptPhoto,
   getReceiptSignedUrl,
+  isPdfReceiptPath,
+  joinReceiptPaths,
+  parseReceiptPaths,
   uploadReceiptPhoto,
 } from "@/lib/storage";
 import type {
@@ -70,11 +75,11 @@ export function TransactionFormModal({
   const [notes, setNotes] = useState("");
   const [dateValue, setDateValue] = useState("");
 
-  // Receipt / QR attachment state
-  const [receiptPath, setReceiptPath] = useState<string | null>(null);
-  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(
-    null,
-  );
+  // Receipt / QR / PDF attachments state (supports Image, PDF, or both — up to 3 files)
+  const [receiptPaths, setReceiptPaths] = useState<string[]>([]);
+  const [receiptPreviews, setReceiptPreviews] = useState<
+    Record<string, string>
+  >({});
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -91,13 +96,17 @@ export function TransactionFormModal({
       setDescription(transactionToEdit.description);
       setNotes(transactionToEdit.notes ?? "");
       setDateValue(toLocalDateTimeInput(transactionToEdit.date));
-      const existingReceipt = transactionToEdit.receiptUrl ?? null;
-      setReceiptPath(existingReceipt);
-      setReceiptPreviewUrl(null);
-      if (existingReceipt) {
-        getReceiptSignedUrl(existingReceipt).then((signed) => {
-          if (signed) setReceiptPreviewUrl(signed);
-        });
+      const existingList = parseReceiptPaths(transactionToEdit.receiptUrl);
+      setReceiptPaths(existingList);
+      setReceiptPreviews({});
+      for (const p of existingList) {
+        if (!isPdfReceiptPath(p)) {
+          getReceiptSignedUrl(p).then((signed) => {
+            if (signed) {
+              setReceiptPreviews((prev) => ({ ...prev, [p]: signed }));
+            }
+          });
+        }
       }
     } else {
       setType(initialType);
@@ -107,8 +116,8 @@ export function TransactionFormModal({
       setDescription("");
       setNotes("");
       setDateValue(toLocalDateTimeInput());
-      setReceiptPath(null);
-      setReceiptPreviewUrl(null);
+      setReceiptPaths([]);
+      setReceiptPreviews({});
     }
   }, [open, transactionToEdit, initialType, initialCategoryId, activeAccounts]);
 
@@ -195,25 +204,33 @@ export function TransactionFormModal({
   if (!open) return null;
 
   async function handleReceiptFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const remainingSlots = 3 - receiptPaths.length;
+    if (remainingSlots <= 0) {
+      setError("Puedes adjuntar como máximo 3 archivos por movimiento.");
+      return;
+    }
 
     setUploadingReceipt(true);
     setError(null);
-    const previousTempPath =
-      receiptPath && receiptPath !== transactionToEdit?.receiptUrl
-        ? receiptPath
-        : null;
 
     try {
-      const uploadedPath = await uploadReceiptPhoto(file);
-      const signed = await getReceiptSignedUrl(uploadedPath);
-      setReceiptPath(uploadedPath);
-      setReceiptPreviewUrl(signed);
-      if (previousTempPath) {
-        void deleteReceiptPhoto(previousTempPath);
+      const toUpload = files.slice(0, remainingSlots);
+      const uploadedPaths: string[] = [];
+      for (const file of toUpload) {
+        const uploadedPath = await uploadReceiptPhoto(file);
+        uploadedPaths.push(uploadedPath);
+        if (!isPdfReceiptPath(uploadedPath)) {
+          const signed = await getReceiptSignedUrl(uploadedPath);
+          if (signed) {
+            setReceiptPreviews((prev) => ({ ...prev, [uploadedPath]: signed }));
+          }
+        }
       }
+      setReceiptPaths((prev) => [...prev, ...uploadedPaths].slice(0, 3));
     } catch (err) {
       setError(
         err instanceof Error
@@ -225,12 +242,12 @@ export function TransactionFormModal({
     }
   }
 
-  function handleRemoveReceipt() {
-    if (receiptPath && receiptPath !== transactionToEdit?.receiptUrl) {
-      void deleteReceiptPhoto(receiptPath);
+  function handleRemoveReceipt(pathToRemove: string) {
+    const originalPaths = parseReceiptPaths(transactionToEdit?.receiptUrl);
+    if (!originalPaths.includes(pathToRemove)) {
+      void deleteReceiptPhoto(pathToRemove);
     }
-    setReceiptPath(null);
-    setReceiptPreviewUrl(null);
+    setReceiptPaths((prev) => prev.filter((p) => p !== pathToRemove));
   }
 
   function formatBudgetAlertSuffix(alert?: BudgetAlertInfo | null): string {
@@ -264,6 +281,7 @@ export function TransactionFormModal({
 
     setSubmitting(true);
     try {
+      const serializedReceipts = joinReceiptPaths(receiptPaths);
       const isoDate = dateValue ? new Date(dateValue).toISOString() : undefined;
       if (isEditing && transactionToEdit) {
         const res = await apiFetch<{ budgetAlert?: BudgetAlertInfo | null }>(
@@ -280,17 +298,17 @@ export function TransactionFormModal({
                 selectedCategory?.name ||
                 (type === "INCOME" ? "Ingreso" : "Gasto"),
               notes: notes.trim() || null,
-              receiptUrl: receiptPath,
+              receiptUrl: serializedReceipts,
               ...(isoDate ? { date: isoDate } : {}),
             }),
           },
         );
-        // Clean up previous saved receipt if user replaced or removed it
-        if (
-          transactionToEdit.receiptUrl &&
-          transactionToEdit.receiptUrl !== receiptPath
-        ) {
-          void deleteReceiptPhoto(transactionToEdit.receiptUrl);
+        // Clean up any previously saved receipts that the user removed
+        const removedOriginals = parseReceiptPaths(
+          transactionToEdit.receiptUrl,
+        ).filter((p) => !receiptPaths.includes(p));
+        if (removedOriginals.length > 0) {
+          void deleteReceiptPhoto(removedOriginals.join("|"));
         }
         onSaved(
           `Movimiento actualizado y saldos recalculados.${formatBudgetAlertSuffix(res?.budgetAlert)}`,
@@ -307,7 +325,7 @@ export function TransactionFormModal({
               ...(categoryId ? { categoryId } : {}),
               ...(description.trim() ? { description: description.trim() } : {}),
               ...(notes.trim() ? { notes: notes.trim() } : {}),
-              ...(receiptPath ? { receiptUrl: receiptPath } : {}),
+              ...(serializedReceipts ? { receiptUrl: serializedReceipts } : {}),
               ...(isoDate ? { date: isoDate } : {}),
             }),
           },
@@ -565,82 +583,97 @@ export function TransactionFormModal({
             />
           </div>
 
-          {/* Receipt / QR Screenshot Attachment */}
-          <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-300">
+          {/* Receipt / QR Image or PDF Invoice Attachments (up to 3 files) */}
+          <div className="space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
               <Receipt className="h-3.5 w-3.5 text-emerald-400" />
-              Comprobante / Captura QR (opcional, privado)
+              Comprobante QR y/o Factura PDF (opcional, hasta 3 archivos)
             </label>
 
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              multiple
+              accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={handleReceiptFileChange}
               className="hidden"
             />
 
-            {receiptPath ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-2.5">
-                <div className="flex min-w-0 items-center gap-3">
-                  {receiptPreviewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={receiptPreviewUrl}
-                      alt="Vista previa comprobante"
-                      className="h-12 w-12 shrink-0 rounded-lg border border-slate-700 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900">
-                      <Receipt className="h-5 w-5 text-emerald-400" />
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-white">
-                      Comprobante adjunto
-                    </p>
-                    <p className="text-[11px] text-emerald-400">
-                      Guardado en bóveda privada
-                    </p>
-                  </div>
-                </div>
+            {receiptPaths.length > 0 && (
+              <div className="space-y-2">
+                {receiptPaths.map((p, idx) => {
+                  const pdf = isPdfReceiptPath(p);
+                  const preview = receiptPreviews[p];
+                  return (
+                    <div
+                      key={p}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {pdf ? (
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                            <FileText className="h-5 w-5" />
+                          </div>
+                        ) : preview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={preview}
+                            alt="Vista previa comprobante"
+                            className="h-11 w-11 shrink-0 rounded-lg border border-slate-700 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900">
+                            <Receipt className="h-5 w-5 text-emerald-400" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-white">
+                            {pdf
+                              ? `Factura PDF #${idx + 1}`
+                              : `Imagen / QR #${idx + 1}`}
+                          </p>
+                          <p className="text-[11px] text-emerald-400">
+                            Guardado en bóveda privada
+                          </p>
+                        </div>
+                      </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={uploadingReceipt}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-slate-500 hover:text-white"
-                  >
-                    Cambiar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={uploadingReceipt}
-                    onClick={handleRemoveReceipt}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                    title="Quitar comprobante"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                      <button
+                        type="button"
+                        disabled={uploadingReceipt}
+                        onClick={() => handleRemoveReceipt(p)}
+                        className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                        title="Quitar archivo"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
+            )}
+
+            {receiptPaths.length < 3 && (
               <button
                 type="button"
                 disabled={uploadingReceipt}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-3 text-xs font-medium text-slate-300 transition hover:border-emerald-500/60 hover:text-white disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-2.5 text-xs font-medium text-slate-300 transition hover:border-emerald-500/60 hover:text-white disabled:opacity-60"
               >
                 {uploadingReceipt ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-                    Subiendo comprobante privado...
+                    Subiendo archivo privado...
+                  </>
+                ) : receiptPaths.length > 0 ? (
+                  <>
+                    <Plus className="h-4 w-4 text-emerald-400" />
+                    Adjuntar otro archivo (Imagen QR o Factura PDF)
                   </>
                 ) : (
                   <>
                     <Camera className="h-4 w-4 text-emerald-400" />
-                    Adjuntar foto de QR BCP, recibo o factura (máx. 5 MB)
+                    Adjuntar Imagen (QR), Factura PDF o ambos (máx. 10 MB)
                   </>
                 )}
               </button>

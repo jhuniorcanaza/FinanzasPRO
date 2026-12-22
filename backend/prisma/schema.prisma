@@ -352,6 +352,9 @@ model RecurringExpense {
   nextDueDate    DateTime  @default(now()) @map("next_due_date") @db.Timestamptz(6)
   lastPaidAt     DateTime? @map("last_paid_at") @db.Timestamptz(6)
   lastPaidAmount Decimal?  @map("last_paid_amount") @db.Decimal(12, 2)
+  paymentUrl     String?   @map("payment_url")
+  isAutoDebit    Boolean   @default(false) @map("is_auto_debit")
+  serviceDetails Json      @default("[]") @map("service_details")
   notes          String?
   categoryId     String?   @map("category_id") @db.Uuid
   accountId      String?   @map("account_id") @db.Uuid

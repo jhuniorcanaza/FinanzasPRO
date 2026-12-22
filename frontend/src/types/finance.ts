@@ -390,6 +390,12 @@ export interface GoalItem {
   updatedAt: string;
 }
 
+export interface ServiceDetailItem {
+  label: string;
+  value: string;
+  secret?: boolean;
+}
+
 export interface RecurringExpenseItem {
   id: string;
   name: string;
@@ -400,6 +406,10 @@ export interface RecurringExpenseItem {
   nextDueDate: string;
   lastPaidAt: string | null;
   lastPaidAmount: number | null;
+  paymentUrl?: string | null;
+  isAutoDebit?: boolean;
+  serviceDetails?: ServiceDetailItem[];
+  accountId?: string | null;
   notes: string | null;
   isActive: boolean;
   isPendingThisMonth: boolean;

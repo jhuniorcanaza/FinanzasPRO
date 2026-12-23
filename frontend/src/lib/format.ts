@@ -52,6 +52,25 @@ export function toLocalDateTimeInput(iso?: string | null): string {
   return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
 }
 
+const FRIENDLY_TZ_LABELS: Record<string, string> = {
+  "America/La_Paz": "Bolivia (La Paz · UTC-4)",
+  "America/Lima": "Perú (Lima · UTC-5)",
+  "America/Santiago": "Chile (Santiago)",
+  "America/Argentina/Buenos_Aires": "Argentina (Buenos Aires)",
+  "America/Bogota": "Colombia (Bogotá · UTC-5)",
+  "America/Mexico_City": "México (CDMX)",
+  "America/Sao_Paulo": "Brasil (São Paulo)",
+  "Europe/Madrid": "España (Madrid)",
+};
+
+export function formatFriendlyTimeZone(tz?: string | null): string {
+  const raw = tz?.trim();
+  if (!raw) return "Bolivia (La Paz · UTC-4)";
+  if (FRIENDLY_TZ_LABELS[raw]) return FRIENDLY_TZ_LABELS[raw];
+  const city = raw.split("/").pop()?.replace(/_/g, " ") || raw;
+  return city;
+}
+
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

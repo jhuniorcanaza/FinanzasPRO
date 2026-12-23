@@ -314,6 +314,14 @@ export class AccountsService {
         data: { currentBalance: targetBalance },
       });
 
+      const fmtMoney = (n: number, cur: Currency) => {
+        const formatted = new Intl.NumberFormat('es-BO', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(n);
+        return cur === Currency.USD ? `$ ${formatted} USD` : `${formatted} Bs`;
+      };
+
       const adjustmentTx = await tx.transaction.create({
         data: {
           userId,
@@ -324,8 +332,8 @@ export class AccountsService {
           accountId: account.id,
           description:
             dto.reason?.trim() ||
-            `Ajuste manual de saldo (${isIncrease ? '+' : '-'}${toNumber(absAmount)} ${account.currency})`,
-          notes: `Saldo anterior: ${toNumber(account.currentBalance)} ${account.currency} -> Nuevo saldo: ${toNumber(targetBalance)} ${account.currency}`,
+            `Ajuste manual de saldo (${isIncrease ? '+' : '-'}${fmtMoney(toNumber(absAmount), account.currency)})`,
+          notes: `Saldo anterior: ${fmtMoney(toNumber(account.currentBalance), account.currency)} → Nuevo saldo: ${fmtMoney(toNumber(targetBalance), account.currency)}`,
         },
       });
 

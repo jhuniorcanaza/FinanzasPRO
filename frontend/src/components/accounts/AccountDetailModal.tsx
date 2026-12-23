@@ -101,7 +101,10 @@ export function AccountDetailModal({
                   </p>
                   <p className="text-xs text-slate-400">
                     {ACCOUNT_TYPE_LABELS[data.account.type]} ·{" "}
-                    {data.account.transactionCount} movimientos
+                    {data.account.transactionCount}{" "}
+                    {data.account.transactionCount === 1
+                      ? "movimiento"
+                      : "movimientos"}
                   </p>
                 </div>
               </div>

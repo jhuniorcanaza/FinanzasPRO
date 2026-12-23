@@ -570,8 +570,8 @@ export function TransactionFormModal({
                   selectedCategory
                     ? `Por defecto: "${selectedCategory.name}"`
                     : type === "INCOME"
-                      ? "Ej. Pago quincena / trabajo extra"
-                      : "Ej. Micro al centro / almuerzo"
+                      ? "Ej. Sueldo, cobro o ingreso extra"
+                      : "Ej. Pasaje, almuerzo, farmacia"
                 }
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
@@ -599,7 +599,11 @@ export function TransactionFormModal({
               maxLength={300}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ej. Pagado con QR / detalle extra"
+              placeholder={
+                type === "INCOME"
+                  ? "Ej. Transferencia QR / cliente o detalle"
+                  : "Ej. Pagado con QR / detalle extra"
+              }
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>

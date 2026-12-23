@@ -18,6 +18,7 @@ import {
   Receipt,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Target,
   Trash2,
   Trophy,
@@ -64,7 +65,8 @@ const TRAFFIC_LIGHT = {
 };
 
 export default function GoalsPage() {
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshProfile, refreshShellStats } =
+    useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [overview, setOverview] = useState<GoalsOverviewResponse | null>(() =>
     getCachedApi<GoalsOverviewResponse>("/goals?currency=BOB"),
@@ -86,6 +88,11 @@ export default function GoalsPage() {
     "contribute" | "withdraw" | "spend"
   >("contribute");
   const [showFormulaInfo, setShowFormulaInfo] = useState(false);
+
+  // Protected reserve quick editor (#11)
+  const [editingReserve, setEditingReserve] = useState(false);
+  const [reserveInput, setReserveInput] = useState("0");
+  const [savingReserve, setSavingReserve] = useState(false);
 
   // Confirmations
   const [confirmDeleteGoalId, setConfirmDeleteGoalId] = useState<string | null>(
@@ -170,6 +177,39 @@ export default function GoalsPage() {
       currency === "USD",
     [accountsRes, currency],
   );
+
+  async function handleSaveReserve(nextVal?: number) {
+    const parsed =
+      nextVal !== undefined ? nextVal : Number(reserveInput.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setError("Ingresa un monto válido (0 o mayor) para tu reserva intocable.");
+      return;
+    }
+    setSavingReserve(true);
+    setError(null);
+    try {
+      const clean = Number(parsed.toFixed(2));
+      await apiFetch("/auth/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ protectedReserve: clean }),
+      });
+      setEditingReserve(false);
+      showToast(
+        clean > 0
+          ? `Reserva intocable actualizada a ${formatMoney(clean, currency)}. Tu límite diario ya protege ese ahorro.`
+          : "Reserva intocable desactivada (0,00).",
+      );
+      await Promise.all([loadData(), refreshProfile()]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo guardar tu reserva intocable.",
+      );
+    } finally {
+      setSavingReserve(false);
+    }
+  }
 
   const budget = overview?.dailyBudget;
   const light = TRAFFIC_LIGHT[budget?.status ?? "GREEN"];
@@ -323,11 +363,44 @@ export default function GoalsPage() {
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-xl bg-slate-950/65 p-2.5">
                       <p className="text-[10px] text-slate-400">
-                        Liquidez personal
+                        Liquidez al iniciar hoy
                       </p>
                       <p className="font-bold text-white">
                         {formatMoney(
-                          budget.personalLiquidity,
+                          budget.personalLiquidityAtStartOfDay ??
+                            budget.personalLiquidity + budget.spentToday,
+                          currency,
+                          privacyMode,
+                        )}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-950/65 p-2.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-[10px] text-slate-400">
+                          Reserva intocable
+                        </p>
+                        {(profile?.defaultCurrency ?? "BOB") === currency && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReserveInput(
+                                String(budget.protectedReserve ?? 0),
+                              );
+                              setEditingReserve((v) => !v);
+                            }}
+                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-400 hover:underline"
+                          >
+                            <SlidersHorizontal className="h-2.5 w-2.5" />
+                            {(budget.protectedReserve ?? 0) > 0
+                              ? "Editar"
+                              : "Definir"}
+                          </button>
+                        )}
+                      </div>
+                      <p className="font-bold text-violet-300">
+                        {(budget.protectedReserve ?? 0) > 0 ? "-" : ""}
+                        {formatMoney(
+                          budget.protectedReserve ?? 0,
                           currency,
                           privacyMode,
                         )}
@@ -335,10 +408,10 @@ export default function GoalsPage() {
                     </div>
                     <div className="rounded-xl bg-slate-950/65 p-2.5">
                       <p className="text-[10px] text-slate-400">
-                        Fijos pendientes mes
+                        Servicios pendientes
                       </p>
                       <p className="font-bold text-amber-300">
-                        -
+                        {budget.fixedExpensesRemaining > 0 ? "-" : ""}
                         {formatMoney(
                           budget.fixedExpensesRemaining,
                           currency,
@@ -351,7 +424,7 @@ export default function GoalsPage() {
                         Cuota metas ({budget.daysRemainingInMonth}d)
                       </p>
                       <p className="font-bold text-sky-300">
-                        -
+                        {budget.goalsRequiredRemainingInMonth > 0 ? "-" : ""}
                         {formatMoney(
                           budget.goalsRequiredRemainingInMonth,
                           currency,
@@ -359,20 +432,88 @@ export default function GoalsPage() {
                         )}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-slate-950/65 p-2.5">
-                      <p className="text-[10px] text-slate-400">
-                        Ahorro diario p/ metas
-                      </p>
-                      <p className="font-bold text-emerald-300">
-                        {formatMoney(
-                          budget.goalsRequiredPerDay,
-                          currency,
-                          privacyMode,
-                        )}
-                        /día
-                      </p>
-                    </div>
                   </div>
+
+                  {editingReserve && (
+                    <div className="space-y-2 rounded-xl border border-violet-500/35 bg-slate-950/85 p-3 text-xs">
+                      <p className="font-semibold text-white">
+                        Fondo intocable / Reserva que NO quieres gastar este mes
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={reserveInput}
+                          onChange={(e) => setReserveInput(e.target.value)}
+                          placeholder="Ej. 3000"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingReserve}
+                          onClick={() => handleSaveReserve()}
+                          className="shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                        >
+                          {savingReserve ? "..." : "Guardar"}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: "Sin reserva (0)", val: 0 },
+                          {
+                            label: "Proteger 50%",
+                            val: Math.round(
+                              (budget.personalLiquidityAtStartOfDay ??
+                                budget.personalLiquidity) * 0.5,
+                            ),
+                          },
+                          {
+                            label: "Proteger 70%",
+                            val: Math.round(
+                              (budget.personalLiquidityAtStartOfDay ??
+                                budget.personalLiquidity) * 0.7,
+                            ),
+                          },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            disabled={savingReserve}
+                            onClick={() => handleSaveReserve(preset.val)}
+                            className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-medium text-slate-300 hover:border-emerald-500/60 hover:text-white"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!editingReserve &&
+                    (profile?.defaultCurrency ?? "BOB") === currency &&
+                    (budget.protectedReserve ?? 0) === 0 &&
+                    budget.personalLiquidity >= 1000 && (
+                      <p className="rounded-lg border border-violet-500/25 bg-violet-500/10 px-2.5 py-1.5 text-[11px] text-violet-200">
+                        💡 <strong>Consejo:</strong> Define una{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReserveInput(
+                              String(
+                                Math.round(budget.personalLiquidity * 0.6),
+                              ),
+                            );
+                            setEditingReserve(true);
+                          }}
+                          className="font-bold underline hover:text-white"
+                        >
+                          Reserva intocable
+                        </button>{" "}
+                        para proteger tus ahorros del banco y obtener un límite
+                        diario realista.
+                      </p>
+                    )}
 
                   <button
                     type="button"
@@ -393,33 +534,46 @@ export default function GoalsPage() {
                     Fórmula exacta de tu límite de hoy:
                   </p>
                   <p className="mt-1">
-                    <strong>1.</strong> Sumamos tu saldo real en{" "}
-                    <strong>cuentas personales</strong> (sin mezclar tarjetas de
-                    crédito ni cuentas de <em>Capital de Negocio</em>):{" "}
+                    <strong>1.</strong> Tomamos tu liquidez personal{" "}
+                    <strong>al iniciar el día</strong> (saldo actual{" "}
+                    {formatMoney(budget.personalLiquidity, currency, privacyMode)} +
+                    gastado hoy{" "}
+                    {formatMoney(budget.spentToday, currency, privacyMode)}, sin
+                    tarjetas ni <em>Capital de Negocio</em>):{" "}
                     <strong className="text-white">
                       {formatMoney(
-                        budget.personalLiquidity + budget.spentToday,
+                        budget.personalLiquidityAtStartOfDay ??
+                          budget.personalLiquidity + budget.spentToday,
                         currency,
                         privacyMode,
                       )}
-                    </strong>{" "}
-                    al iniciar el día.
+                    </strong>
+                    .
                   </p>
                   <p className="mt-1">
-                    <strong>2.</strong> Apartamos tus{" "}
-                    <strong>servicios y pagos pendientes</strong> (
+                    <strong>2.</strong> Restamos tu{" "}
+                    <strong>reserva intocable</strong> (
+                    <span className="text-violet-300">
+                      {(budget.protectedReserve ?? 0) > 0 ? "-" : ""}
+                      {formatMoney(
+                        budget.protectedReserve ?? 0,
+                        currency,
+                        privacyMode,
+                      )}
+                    </span>
+                    ), tus <strong>servicios pendientes</strong> (
                     <span className="text-amber-300">
-                      -
+                      {budget.fixedExpensesRemaining > 0 ? "-" : ""}
                       {formatMoney(
                         budget.fixedExpensesRemaining,
                         currency,
                         privacyMode,
                       )}
                     </span>
-                    ) y el ahorro necesario este mes para tus{" "}
-                    <strong>objetivos activos</strong> (
+                    ) y la cuota de tus <strong>objetivos activos</strong> este
+                    mes (
                     <span className="text-sky-300">
-                      -
+                      {budget.goalsRequiredRemainingInMonth > 0 ? "-" : ""}
                       {formatMoney(
                         budget.goalsRequiredRemainingInMonth,
                         currency,
@@ -434,12 +588,15 @@ export default function GoalsPage() {
                         privacyMode,
                       )}
                     </strong>{" "}
-                    libres.
+                    libres para gastar.
                   </p>
                   <p className="mt-1">
                     <strong>3.</strong> Dividimos eso entre los{" "}
-                    <strong>{budget.daysRemainingInMonth} días</strong> que
-                    quedan del mes (incluyendo hoy) ={" "}
+                    <strong>
+                      {budget.daysRemainingInMonth}{" "}
+                      {budget.daysRemainingInMonth === 1 ? "día" : "días"}
+                    </strong>{" "}
+                    que quedan del mes (incluyendo hoy) ={" "}
                     <strong className="text-white">
                       {formatMoney(
                         budget.dailySpendingLimit,

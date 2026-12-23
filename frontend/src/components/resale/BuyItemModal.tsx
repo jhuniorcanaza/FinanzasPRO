@@ -320,7 +320,7 @@ export function BuyItemModal({
                 Foto del producto (opcional)
               </p>
               <p className="text-[11px] text-slate-400">
-                Se guarda en tu Supabase Storage (JPG, PNG o WebP, máx. 5 MB).
+                Se guarda de forma segura en la nube (JPG, PNG o WebP, máx. 5 MB).
               </p>
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/60 hover:text-white">
                 <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />

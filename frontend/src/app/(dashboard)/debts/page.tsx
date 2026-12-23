@@ -308,13 +308,15 @@ export default function DebtsPage() {
         <div className="rounded-xl border border-emerald-500/25 bg-[#121826] p-5">
           <p className="text-xs font-medium text-slate-400">Me deben (Por cobrar)</p>
           <p className="mt-2 text-2xl font-bold text-emerald-400">
-            +{formatMoney(data?.summary.totalReceivableOpen ?? 0, currency, privacyMode)}
+            {(data?.summary.totalReceivableOpen ?? 0) > 0 ? "+" : ""}
+            {formatMoney(data?.summary.totalReceivableOpen ?? 0, currency, privacyMode)}
           </p>
         </div>
         <div className="rounded-xl border border-rose-500/25 bg-[#121826] p-5">
           <p className="text-xs font-medium text-slate-400">Debo (Por pagar)</p>
           <p className="mt-2 text-2xl font-bold text-rose-400">
-            -{formatMoney(data?.summary.totalPayableOpen ?? 0, currency, privacyMode)}
+            {(data?.summary.totalPayableOpen ?? 0) > 0 ? "-" : ""}
+            {formatMoney(data?.summary.totalPayableOpen ?? 0, currency, privacyMode)}
           </p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">

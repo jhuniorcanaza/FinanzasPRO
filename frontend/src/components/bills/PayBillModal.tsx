@@ -51,6 +51,7 @@ export function PayBillModal({
 
   const [monthsCovered, setMonthsCovered] = useState(1);
   const [amount, setAmount] = useState("");
+  const [alreadyRecorded, setAlreadyRecorded] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [notes, setNotes] = useState("");
   const [receiptPaths, setReceiptPaths] = useState<string[]>([]);
@@ -68,6 +69,7 @@ export function PayBillModal({
     const defaultMonths = Math.max(1, Math.min(6, bill.unpaidMonthsCount || 1));
     setMonthsCovered(defaultMonths);
     setAmount(String(Number((bill.amount * defaultMonths).toFixed(2))));
+    setAlreadyRecorded(false);
     const preferredAcc =
       bill.accountId && matchingAccounts.some((a) => a.id === bill.accountId)
         ? bill.accountId
@@ -86,6 +88,7 @@ export function PayBillModal({
   const selectedAccount = matchingAccounts.find((a) => a.id === accountId);
   const numericAmount = Number(amount);
   const insufficient =
+    !alreadyRecorded &&
     Boolean(selectedAccount) &&
     selectedAccount!.type !== "CREDIT_CARD" &&
     Number.isFinite(numericAmount) &&
@@ -155,7 +158,7 @@ export function PayBillModal({
     if (!bill) return;
     setError(null);
 
-    if (!accountId) {
+    if (!alreadyRecorded && !accountId) {
       setError("Selecciona la cuenta desde donde pagaste.");
       return;
     }
@@ -163,14 +166,16 @@ export function PayBillModal({
       setError("Ingresa el monto real pagado.");
       return;
     }
-    if (insufficient && selectedAccount) {
+    if (!alreadyRecorded && insufficient && selectedAccount) {
       setError(
         `Saldo insuficiente en ${selectedAccount.name} (disponible ${formatMoney(selectedAccount.currentBalance, selectedAccount.currency)}).`,
       );
       return;
     }
 
-    const serializedReceipts = joinReceiptPaths(receiptPaths);
+    const serializedReceipts = alreadyRecorded
+      ? null
+      : joinReceiptPaths(receiptPaths);
 
     setSubmitting(true);
     try {
@@ -178,14 +183,17 @@ export function PayBillModal({
         method: "POST",
         body: JSON.stringify({
           amount: Number(numericAmount.toFixed(2)),
-          accountId,
           monthsCovered,
+          alreadyRecorded,
+          ...(!alreadyRecorded ? { accountId } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(serializedReceipts ? { receiptUrl: serializedReceipts } : {}),
         }),
       });
       onPaid(
-        `Pago de ${bill.name} (${formatMoney(numericAmount, bill.currency)}${monthsCovered > 1 ? ` · ${monthsCovered} meses` : ""}) registrado y descontado de ${selectedAccount?.name}.`,
+        alreadyRecorded
+          ? `Servicio "${bill.name}" marcado como pagado (${monthsCovered} ${monthsCovered === 1 ? "mes" : "meses"}) sin descontar doble de tus cuentas.`
+          : `Pago de ${bill.name} (${formatMoney(numericAmount, bill.currency)}${monthsCovered > 1 ? ` · ${monthsCovered} meses` : ""}) registrado y descontado de ${selectedAccount?.name}.`,
       );
       onClose();
     } catch (err) {
@@ -335,7 +343,28 @@ export function PayBillModal({
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          {/* Reconciliation toggle (#14): avoid double-deduction if already registered in Movimientos */}
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3 transition hover:border-sky-500/40">
+            <input
+              type="checkbox"
+              checked={alreadyRecorded}
+              onChange={(e) => setAlreadyRecorded(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white">
+                Ya registré este gasto antes en Movimientos
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Solo marcará el servicio como pagado y avanzará la próxima fecha
+                sin descontar dinero otra vez de tu cuenta.
+              </p>
+            </div>
+          </label>
+
+          <div
+            className={`grid gap-3 ${alreadyRecorded ? "grid-cols-1" : "sm:grid-cols-2"}`}
+          >
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
                 Monto real pagado ({bill.currency === "USD" ? "USD" : "Bs"})
@@ -351,28 +380,40 @@ export function PayBillModal({
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Cuenta / Banco
-              </label>
-              <select
-                value={accountId}
-                required
-                onChange={(e) => setAccountId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-              >
-                {matchingAccounts.length === 0 ? (
-                  <option value="">Sin cuentas en {bill.currency}</option>
-                ) : (
-                  matchingAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
+            {!alreadyRecorded && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Cuenta / Banco
+                </label>
+                <select
+                  value={accountId}
+                  required
+                  onChange={(e) => setAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pr-8 pl-3 text-sm text-white outline-none focus:border-emerald-500"
+                >
+                  {matchingAccounts.length === 0 ? (
+                    <option value="">
+                      Sin cuentas en {bill.currency === "USD" ? "USD" : "Bs"}
                     </option>
-                  ))
-                )}
-              </select>
-            </div>
+                  ) : (
+                    matchingAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} (
+                        {formatMoney(acc.currentBalance, acc.currency)})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
           </div>
+
+          {alreadyRecorded && (
+            <p className="rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+              Conciliación segura: tus cuentas bancarias y tu historial de
+              Movimientos no se modificarán.
+            </p>
+          )}
 
           {insufficient && selectedAccount && (
             <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -395,6 +436,7 @@ export function PayBillModal({
           </div>
 
           {/* Optional Image QR and/or PDF Invoice (up to 3 attachments) */}
+          {!alreadyRecorded && (
           <div className="space-y-2">
             <input
               ref={fileRef}
@@ -476,6 +518,7 @@ export function PayBillModal({
               </button>
             )}
           </div>
+          )}
 
           {error && (
             <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -497,7 +540,11 @@ export function PayBillModal({
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {submitting ? "Registrando..." : "Confirmar pago"}
+              {submitting
+                ? "Guardando..."
+                : alreadyRecorded
+                  ? "Marcar como pagado"
+                  : "Confirmar pago"}
             </button>
           </div>
         </form>

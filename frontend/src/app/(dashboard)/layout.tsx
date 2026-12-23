@@ -43,7 +43,12 @@ import {
   getBrowserTimeZone,
   prefetchApi,
 } from "@/lib/api";
-import { formatDateTime, formatMoney, maskMoneyInText } from "@/lib/format";
+import {
+  formatDateTime,
+  formatFriendlyTimeZone,
+  formatMoney,
+  maskMoneyInText,
+} from "@/lib/format";
 import {
   inferReminderHref,
   playNotificationChime,
@@ -693,7 +698,7 @@ export default function DashboardLayout({
               <p className="hidden text-xs text-slate-400 md:block">
                 Hora local:{" "}
                 <span className="font-medium text-slate-300">
-                  {getBrowserTimeZone()}
+                  {formatFriendlyTimeZone(getBrowserTimeZone())}
                 </span>
               </p>
             </div>

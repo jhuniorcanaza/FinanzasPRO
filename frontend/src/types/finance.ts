@@ -31,6 +31,7 @@ export interface UserProfile {
   timezone?: string;
   accountsCount?: number;
   resaleModuleEnabled: boolean;
+  protectedReserve?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -427,6 +428,8 @@ export interface DailyBudgetSummary {
   remainingToday: number;
   spentThisMonth: number;
   personalLiquidity: number;
+  personalLiquidityAtStartOfDay?: number;
+  protectedReserve?: number;
   daysRemainingInMonth: number;
   fixedExpensesMonthly: number;
   fixedExpensesRemaining: number;
@@ -492,6 +495,7 @@ export interface AdminUserItem {
   timezone?: string;
   accountsCount?: number;
   resaleModuleEnabled: boolean;
+  protectedReserve?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

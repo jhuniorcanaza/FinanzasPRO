@@ -264,7 +264,10 @@ export default function BillsPage() {
             )}
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {bills.filter((b) => b.isActive).length} servicios activos
+            {(() => {
+              const activeCount = bills.filter((b) => b.isActive).length;
+              return `${activeCount} ${activeCount === 1 ? "servicio activo" : "servicios activos"}`;
+            })()}
           </p>
         </div>
 

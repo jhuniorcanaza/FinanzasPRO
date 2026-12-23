@@ -427,7 +427,8 @@ export function GoalFormModal({
           {remaining > 0 && (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs">
               <p className="mb-2 font-semibold text-emerald-200">
-                Plan de ahorro estimado ({daysLeft} días restantes):
+                Plan de ahorro estimado ({daysLeft}{" "}
+                {daysLeft === 1 ? "día restante" : "días restantes"}):
               </p>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-slate-950/70 p-2">

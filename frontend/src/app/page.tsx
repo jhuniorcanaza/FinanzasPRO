@@ -45,8 +45,8 @@ const FEATURES = [
   {
     icon: TrendingUp,
     accent: "bg-rose-500/15 text-rose-400",
-    title: "Gráficos y Exportación Excel",
-    desc: "Descubre exactamente en qué categorías y en qué banco se va tu dinero y descarga reportes en 1 clic.",
+    title: "Gráficos y Reportes PDF / Excel",
+    desc: "Descubre exactamente en qué categorías y en qué banco se va tu dinero y descarga reportes completos en 1 clic.",
   },
   {
     icon: Smartphone,
@@ -176,7 +176,7 @@ export default function HomePage() {
                 +1.240,00 Bs
               </p>
               <p className="mt-1 text-[11px] text-slate-400">
-                Lotes parciales · ROI promedio 38.4%
+                Lotes parciales · ROI promedio 38,4%
               </p>
             </div>
           </div>

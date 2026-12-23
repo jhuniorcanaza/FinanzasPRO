@@ -1,13 +1,16 @@
 import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Currency } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 import {
@@ -48,6 +51,12 @@ class UpdatePreferencesDto {
   @IsOptional()
   @IsString()
   timezone?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0, { message: 'La reserva intocable no puede ser negativa.' })
+  protectedReserve?: number;
 }
 
 @ApiTags('Auth & Perfil')

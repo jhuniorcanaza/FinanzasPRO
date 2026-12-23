@@ -211,9 +211,22 @@ export class PayRecurringExpenseDto {
   @Min(0.01, { message: 'El monto pagado debe ser mayor a 0.' })
   amount: number;
 
-  @ApiProperty({ description: 'UUID de la cuenta o banco desde donde pagaste' })
+  @ApiPropertyOptional({
+    description:
+      'UUID de la cuenta o banco desde donde pagaste (opcional si alreadyRecorded es true)',
+  })
+  @ValidateIf((obj: PayRecurringExpenseDto) => !obj.alreadyRecorded)
   @IsUUID('4', { message: 'Selecciona la cuenta con la que pagaste.' })
-  accountId: string;
+  accountId?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Si true, solo marca el servicio pagado y avanza el vencimiento sin descontar saldo ni crear gasto duplicado',
+  })
+  @IsOptional()
+  @IsBoolean()
+  alreadyRecorded?: boolean;
 
   @ApiPropertyOptional({
     example: 1,

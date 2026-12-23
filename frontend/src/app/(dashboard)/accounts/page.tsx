@@ -314,7 +314,10 @@ export default function AccountsPage() {
             {data?.summary.activeCount ?? 0}
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {transfers.length} traspasos recientes
+            {transfers.length}{" "}
+            {transfers.length === 1
+              ? "traspaso reciente"
+              : "traspasos recientes"}
           </p>
         </div>
       </section>
@@ -413,7 +416,7 @@ export default function AccountsPage() {
 
                     <div className="flex flex-col items-end gap-1">
                       <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
-                        {account.currency}
+                        {account.currency === "USD" ? "USD" : "Bs"}
                       </span>
                       {account.isBusinessCapital && (
                         <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">

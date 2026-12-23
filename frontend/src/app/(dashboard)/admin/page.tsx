@@ -253,11 +253,17 @@ export default function AdminPage() {
           </div>
           <p className="mt-2 text-2xl font-bold text-white">
             {overview?.users.active ?? 0}{" "}
-            <span className="text-sm font-normal text-slate-400">activas</span>
+            <span className="text-sm font-normal text-slate-400">
+              {(overview?.users.active ?? 0) === 1 ? "activa" : "activas"}
+            </span>
           </p>
           <p className="mt-1 text-xs text-rose-400">
-            {overview?.users.suspended ?? 0} suspendidas ·{" "}
-            {overview?.users.admins ?? 0} admins
+            {overview?.users.suspended ?? 0}{" "}
+            {(overview?.users.suspended ?? 0) === 1
+              ? "suspendida"
+              : "suspendidas"}{" "}
+            · {overview?.users.admins ?? 0}{" "}
+            {(overview?.users.admins ?? 0) === 1 ? "admin" : "admins"}
           </p>
         </div>
 
@@ -268,12 +274,20 @@ export default function AdminPage() {
           </div>
           <p className="mt-2 text-2xl font-bold text-white">
             {overview?.platformUsage.transactions ?? 0}{" "}
-            <span className="text-xs font-normal text-slate-400">movs</span>
+            <span className="text-xs font-normal text-slate-400">
+              {(overview?.platformUsage.transactions ?? 0) === 1
+                ? "mov."
+                : "movs."}
+            </span>
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {overview?.platformUsage.accounts ?? 0} cuentas ·{" "}
-            {overview?.platformUsage.inventoryItems ?? 0} inv ·{" "}
-            {overview?.platformUsage.goals ?? 0} metas
+            {overview?.platformUsage.accounts ?? 0}{" "}
+            {(overview?.platformUsage.accounts ?? 0) === 1
+              ? "cuenta"
+              : "cuentas"}{" "}
+            · {overview?.platformUsage.inventoryItems ?? 0} inv. ·{" "}
+            {overview?.platformUsage.goals ?? 0}{" "}
+            {(overview?.platformUsage.goals ?? 0) === 1 ? "meta" : "metas"}
           </p>
         </div>
       </section>
@@ -412,9 +426,14 @@ export default function AdminPage() {
                         {u.email} · Registro: {formatDateTime(u.createdAt)}
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        {u.stats.accounts} cuentas · {u.stats.transactions}{" "}
-                        movimientos · {u.stats.inventoryItems} inventario ·{" "}
-                        {u.stats.goals} metas
+                        {u.stats.accounts}{" "}
+                        {u.stats.accounts === 1 ? "cuenta" : "cuentas"} ·{" "}
+                        {u.stats.transactions}{" "}
+                        {u.stats.transactions === 1
+                          ? "movimiento"
+                          : "movimientos"}{" "}
+                        · {u.stats.inventoryItems} inv. · {u.stats.goals}{" "}
+                        {u.stats.goals === 1 ? "meta" : "metas"}
                       </p>
                     </div>
                   </div>

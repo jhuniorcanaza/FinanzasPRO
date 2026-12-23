@@ -350,48 +350,57 @@ export class GoalsService implements OnApplicationBootstrap {
       last30DaysStart,
     } = getTimeZoneBoundaries(timeZone, now);
 
-    const [goals, recurringExpenses, personalAccounts, recentPersonalExpenses] =
-      await Promise.all([
-        this.prisma.goal.findMany({
-          where: { userId, currency },
-          include: {
-            transactions: {
-              include: {
-                account: {
-                  select: { id: true, name: true, currency: true, color: true },
-                },
+    const [
+      goals,
+      recurringExpenses,
+      personalAccounts,
+      recentPersonalExpenses,
+      userProfile,
+    ] = await Promise.all([
+      this.prisma.goal.findMany({
+        where: { userId, currency },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
               },
             },
           },
-          orderBy: [{ status: 'asc' }, { priority: 'asc' }, { targetDate: 'asc' }],
-        }),
-        this.prisma.recurringExpense.findMany({
-          where: { userId, currency },
-          orderBy: [{ isActive: 'desc' }, { nextDueDate: 'asc' }, { dayOfMonth: 'asc' }],
-        }),
-        this.prisma.account.findMany({
-          where: {
-            userId,
-            currency,
-            isArchived: false,
-            isBusinessCapital: false,
-            type: { not: AccountType.CREDIT_CARD },
-          },
-          select: { id: true, currentBalance: true },
-        }),
-        this.prisma.transaction.findMany({
-          where: {
-            userId,
-            currency,
-            type: TransactionType.EXPENSE,
-            scope: TransactionScope.PERSONAL,
-            date: { gte: last30DaysStart, lte: endOfToday },
-          },
-          include: {
-            category: { select: { id: true, name: true, color: true, icon: true } },
-          },
-        }),
-      ]);
+        },
+        orderBy: [{ status: 'asc' }, { priority: 'asc' }, { targetDate: 'asc' }],
+      }),
+      this.prisma.recurringExpense.findMany({
+        where: { userId, currency },
+        orderBy: [{ isActive: 'desc' }, { nextDueDate: 'asc' }, { dayOfMonth: 'asc' }],
+      }),
+      this.prisma.account.findMany({
+        where: {
+          userId,
+          currency,
+          isArchived: false,
+          isBusinessCapital: false,
+          type: { not: AccountType.CREDIT_CARD },
+        },
+        select: { id: true, currentBalance: true },
+      }),
+      this.prisma.transaction.findMany({
+        where: {
+          userId,
+          currency,
+          type: TransactionType.EXPENSE,
+          scope: TransactionScope.PERSONAL,
+          date: { gte: last30DaysStart, lte: endOfToday },
+        },
+        include: {
+          category: { select: { id: true, name: true, color: true, icon: true } },
+        },
+      }),
+      this.prisma.userProfile.findUnique({
+        where: { id: userId },
+        select: { protectedReserve: true, defaultCurrency: true },
+      }),
+    ]);
 
     const formattedGoals = goals.map((g) => this.formatGoal(g, now, tz));
     const activeGoals = formattedGoals.filter(
@@ -496,12 +505,18 @@ export class GoalsService implements OnApplicationBootstrap {
       ),
     );
 
-    // Start-of-day liquidity prevents double-counting today's spending
+    // Start-of-day liquidity prevents double-counting today's spending;
+    // protectedReserve shields emergency/untouchable savings from daily burn calculation.
     const personalLiquidityAtStartOfDay = round2(personalLiquidity + spentToday);
+    const protectedReserve =
+      userProfile && userProfile.defaultCurrency === currency
+        ? toNumber(userProfile.protectedReserve)
+        : 0;
     const spendableThisMonth = round2(
       Math.max(
         0,
         personalLiquidityAtStartOfDay -
+          protectedReserve -
           fixedExpensesRemaining -
           goalsRequiredRemainingInMonth,
       ),
@@ -569,6 +584,8 @@ export class GoalsService implements OnApplicationBootstrap {
         remainingToday,
         spentThisMonth,
         personalLiquidity,
+        personalLiquidityAtStartOfDay,
+        protectedReserve,
         daysRemainingInMonth,
         fixedExpensesMonthly,
         fixedExpensesRemaining,
@@ -1200,6 +1217,52 @@ export class GoalsService implements OnApplicationBootstrap {
     const paidAmount = new Prisma.Decimal(dto.amount);
     const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
     const tz = getTimeZoneBoundaries(timeZone, paidAt);
+    const alreadyRecorded = Boolean(dto.alreadyRecorded);
+
+    if (alreadyRecorded) {
+      const bill = await this.prisma.recurringExpense.findFirst({
+        where: { id, userId },
+      });
+      if (!bill) {
+        throw new NotFoundException('Servicio o pago fijo no encontrado.');
+      }
+
+      const nextDueDate = addMonthsPreservingDay(
+        bill.nextDueDate,
+        monthsCovered,
+        bill.dayOfMonth,
+        tz.timeZone,
+      );
+
+      const updatedBill = await this.prisma.recurringExpense.update({
+        where: { id: bill.id },
+        data: {
+          nextDueDate,
+          lastPaidAt: paidAt,
+          lastPaidAmount: paidAmount,
+        },
+      });
+
+      return {
+        bill: {
+          ...updatedBill,
+          amount: toNumber(updatedBill.amount),
+          lastPaidAmount:
+            updatedBill.lastPaidAmount !== null
+              ? toNumber(updatedBill.lastPaidAmount)
+              : null,
+          serviceDetails: parseServiceDetails(updatedBill.serviceDetails),
+        },
+        transactionId: null,
+        paidAmount: toNumber(paidAmount),
+        monthsCovered,
+        reconciledOnly: true,
+      };
+    }
+
+    if (!dto.accountId) {
+      throw new BadRequestException('Selecciona la cuenta con la que pagaste.');
+    }
 
     const safeReceiptUrl = sanitizeReceiptPaths(userId, dto.receiptUrl);
 

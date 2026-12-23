@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CategoryType, Currency } from '@prisma/client';
+import { CategoryType, Currency, Prisma } from '@prisma/client';
 import { invalidateAuthCacheForUser } from '../../common/guards/supabase-auth.guard';
 import { sanitizeTimeZone } from '../../common/utils/timezone.util';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -53,6 +53,7 @@ export class AuthService {
     const { _count, ...profile } = profileWithCount;
     return {
       ...profile,
+      protectedReserve: Number(Number(profile.protectedReserve ?? 0).toFixed(2)),
       accountsCount: _count.accounts,
     };
   }
@@ -66,6 +67,7 @@ export class AuthService {
       defaultCurrency?: Currency;
       resaleModuleEnabled?: boolean;
       timezone?: string;
+      protectedReserve?: number;
     },
   ) {
     const cleanFullName =
@@ -98,6 +100,13 @@ export class AuthService {
         ...(data.timezone !== undefined
           ? { timezone: sanitizeTimeZone(data.timezone) }
           : {}),
+        ...(data.protectedReserve !== undefined
+          ? {
+              protectedReserve: new Prisma.Decimal(
+                Math.max(0, Number(data.protectedReserve.toFixed(2))),
+              ),
+            }
+          : {}),
       },
       include: {
         _count: {
@@ -109,6 +118,7 @@ export class AuthService {
     const { _count, ...profile } = updated;
     return {
       ...profile,
+      protectedReserve: Number(Number(profile.protectedReserve ?? 0).toFixed(2)),
       accountsCount: _count.accounts,
     };
   }

@@ -280,7 +280,10 @@ export default function DashboardPage() {
             )}
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {accountsData?.summary.activeCount ?? 0} cuentas activas
+            {accountsData?.summary.activeCount ?? 0}{" "}
+            {(accountsData?.summary.activeCount ?? 0) === 1
+              ? "cuenta activa"
+              : "cuentas activas"}
           </p>
         </div>
 
@@ -290,7 +293,8 @@ export default function DashboardPage() {
             <TrendingUp className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-emerald-400">
-            +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
+            {(analytics?.totals.income ?? 0) > 0 ? "+" : ""}
+            {formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
           </p>
         </div>
 
@@ -300,7 +304,8 @@ export default function DashboardPage() {
             <TrendingDown className="h-4 w-4 text-rose-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-rose-400">
-            -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
+            {(analytics?.totals.expense ?? 0) > 0 ? "-" : ""}
+            {formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
           </p>
         </div>
 
@@ -314,12 +319,25 @@ export default function DashboardPage() {
           {resaleEnabled ? (
             <>
               <p className="mt-2 text-2xl font-bold text-emerald-400">
-                +{formatMoney(resaleData?.summary.profitThisMonth ?? 0, currency, privacyMode)}
+                {(resaleData?.summary.profitThisMonth ?? 0) > 0 ? "+" : ""}
+                {formatMoney(
+                  resaleData?.summary.profitThisMonth ?? 0,
+                  currency,
+                  privacyMode,
+                )}
               </p>
               <p className="mt-1 text-xs text-amber-300">
                 En stock:{" "}
-                {formatMoney(resaleData?.summary.capitalInStock ?? 0, currency, privacyMode)}{" "}
-                ({resaleData?.summary.activeItemsCount ?? 0} productos)
+                {formatMoney(
+                  resaleData?.summary.capitalInStock ?? 0,
+                  currency,
+                  privacyMode,
+                )}{" "}
+                ({resaleData?.summary.activeItemsCount ?? 0}{" "}
+                {(resaleData?.summary.activeItemsCount ?? 0) === 1
+                  ? "producto"
+                  : "productos"}
+                )
               </p>
             </>
           ) : (
@@ -368,9 +386,16 @@ export default function DashboardPage() {
                 </span>
               </p>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                Tu dinero disponible del mes (descontando servicios pendientes y
-                ahorro de metas) dividido entre los{" "}
-                {goalsData.dailyBudget.daysRemainingInMonth} días restantes.
+                Tu dinero disponible del mes (descontando{" "}
+                {(goalsData.dailyBudget.protectedReserve ?? 0) > 0
+                  ? `tu reserva intocable de ${formatMoney(goalsData.dailyBudget.protectedReserve ?? 0, currency, privacyMode)}, `
+                  : ""}
+                servicios pendientes y ahorro de metas) dividido entre los{" "}
+                {goalsData.dailyBudget.daysRemainingInMonth}{" "}
+                {goalsData.dailyBudget.daysRemainingInMonth === 1
+                  ? "día restante"
+                  : "días restantes"}
+                .
               </p>
             </div>
           </div>

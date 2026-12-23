@@ -625,7 +625,8 @@ export default function TransactionsPage() {
             <div className="mt-2 h-8 w-32 animate-pulse rounded-lg bg-slate-800/80" />
           ) : (
             <p className="mt-2 text-2xl font-bold text-emerald-400">
-              +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
+              {(analytics?.totals.income ?? 0) > 0 ? "+" : ""}
+              {formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
             </p>
           )}
         </div>
@@ -639,7 +640,8 @@ export default function TransactionsPage() {
             <div className="mt-2 h-8 w-32 animate-pulse rounded-lg bg-slate-800/80" />
           ) : (
             <p className="mt-2 text-2xl font-bold text-rose-400">
-              -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
+              {(analytics?.totals.expense ?? 0) > 0 ? "-" : ""}
+              {formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
             </p>
           )}
         </div>
@@ -784,7 +786,7 @@ export default function TransactionsPage() {
             <option value="">Todas las cuentas / bancos</option>
             {activeAccounts.map((acc) => (
               <option key={acc.id} value={acc.id}>
-                {acc.name} ({acc.currency})
+                {acc.name} ({acc.currency === "USD" ? "USD" : "Bs"})
               </option>
             ))}
           </select>

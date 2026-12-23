@@ -126,6 +126,7 @@ model UserProfile {
   defaultCurrency     Currency         @default(BOB) @map("default_currency")
   timezone            String           @default("America/La_Paz")
   resaleModuleEnabled Boolean          @default(true) @map("resale_module_enabled")
+  protectedReserve    Decimal          @default(0) @map("protected_reserve") @db.Decimal(12, 2)
   isActive            Boolean          @default(true) @map("is_active")
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)

@@ -120,11 +120,15 @@ export function FinancialRadarSection({
 
     const monthlyIncome = analytics?.totals.income ?? 0;
     const monthlyExpense = analytics?.totals.expense ?? 0;
+    const dailyLimit = goalsData?.dailyBudget.dailySpendingLimit ?? 0;
+    const spentToday = goalsData?.dailyBudget.spentToday ?? 0;
     const dailyStatus = goalsData?.dailyBudget.status;
+    const dailyUsageRatio = dailyLimit > 0 ? spentToday / dailyLimit : 0;
 
+    // 1. Deficit check
     if (monthlyExpense > monthlyIncome && monthlyExpense > 0) {
       const diff = Number((monthlyExpense - monthlyIncome).toFixed(2));
-      health -= 22;
+      health -= 20;
       items.push({
         id: "deficit",
         severity: "danger",
@@ -135,8 +139,51 @@ export function FinancialRadarSection({
       });
     }
 
+    // 2. Overdue debts (both payable and receivable!) — -15 pts (#12)
+    const overdueDebts = (debtsData?.items ?? []).filter(
+      (d) => d.status === "OPEN" && d.isOverdue,
+    );
+    if (overdueDebts.length > 0) {
+      health -= 15;
+      const sample = overdueDebts[0];
+      items.push({
+        id: "debts-overdue",
+        severity: "danger",
+        title: `${overdueDebts.length} ${overdueDebts.length === 1 ? "deuda vencida" : "deudas vencidas"}`,
+        detail:
+          overdueDebts.length === 1
+            ? `${sample.personName} (${sample.type === "RECEIVABLE" ? "me debe" : "le debo"} ${formatMoney(sample.remainingAmount, sample.currency, privacyMode)}) venció hace ${sample.overdueDays ?? 1} ${(sample.overdueDays ?? 1) === 1 ? "día" : "días"}.`
+            : `Tienes ${overdueDebts.length} registros vencidos (incluyendo ${sample.personName}). Regularízalos en Deudas.`,
+        href: "/debts",
+        cta: "Gestionar deudas",
+      });
+    }
+
+    // 3. Active goal at 0% with <= 7 days remaining (or overdue) — -15 pts (#12)
+    const urgentZeroGoals = activeGoals.filter(
+      (g) =>
+        !g.isPurchased &&
+        g.currentAmount <= 0 &&
+        (g.isOverdue || g.daysRemaining <= 7),
+    );
+    if (urgentZeroGoals.length > 0) {
+      health -= 15;
+      const g = urgentZeroGoals[0];
+      items.push({
+        id: "urgent-zero-goal",
+        severity: "warning",
+        title: `Objetivo "${g.name}" sigue en 0%`,
+        detail: g.isOverdue
+          ? `Tu fecha meta ya venció sin aportes registrados. Ajusta la fecha o haz tu primer aporte.`
+          : `Faltan solo ${g.daysRemaining} ${g.daysRemaining === 1 ? "día" : "días"} y aún necesitas ${formatMoney(g.remainingAmount, g.currency, privacyMode)}.`,
+        href: "/goals",
+        cta: "Revisar meta",
+      });
+    }
+
+    // 4. Category budgets exceeded / warning / none configured (-10 pts if 0 budgets!) (#12)
     if (exceededCats.length > 0) {
-      health -= Math.min(24, exceededCats.length * 12);
+      health -= Math.min(20, exceededCats.length * 10);
       const names = exceededCats
         .slice(0, 2)
         .map((c) => `${c.name} (${Math.round(c.budgetUsagePercent ?? 0)}%)`)
@@ -158,13 +205,25 @@ export function FinancialRadarSection({
       items.push({
         id: "budget-warning",
         severity: "warning",
-        title: `Presupuestos cerca del límite (+80%)`,
+        title: "Presupuestos cerca del límite (+80%)",
         detail: `Cuidado este mes con: ${names}.`,
         href: "/categories",
         cta: "Revisar topes",
       });
+    } else if (budgetedCats.length === 0) {
+      health -= 10;
+      items.push({
+        id: "no-budgets",
+        severity: "info",
+        title: "Aún no definiste presupuestos mensuales",
+        detail:
+          "Fija topes en tus categorías principales (ej. Comida o Pasajes) para recibir alertas automáticas al 80% y 100%.",
+        href: "/categories",
+        cta: "Definir topes",
+      });
     }
 
+    // 5. Overdue / due-soon recurring bills
     if (overdueBills.length > 0) {
       health -= Math.min(20, overdueBills.length * 10);
       const names = overdueBills
@@ -175,7 +234,7 @@ export function FinancialRadarSection({
         id: "bills-overdue",
         severity: "danger",
         title: `${overdueBills.length} ${overdueBills.length === 1 ? "servicio atrasado" : "servicios atrasados"}`,
-        detail: `Tienes facturas vencidas pendientes (${names}). Registra el pago para regularizar tu calendario.`,
+        detail: `Tienes facturas vencidas pendientes (${names}). Registra o concilia el pago para ponerte al día.`,
         href: "/bills",
         cta: "Ir a pagar",
       });
@@ -194,18 +253,30 @@ export function FinancialRadarSection({
       });
     }
 
+    // 6. Daily spending limit exceeded (RED) or > 90% consumed (-10 pts) (#12)
     if (dailyStatus === "RED") {
-      health -= 12;
+      health -= 15;
       items.push({
         id: "daily-limit-red",
-        severity: "warning",
+        severity: "danger",
         title: "Superaste tu límite de gasto seguro de hoy",
-        detail: `Gastaste ${formatMoney(goalsData?.dailyBudget.spentToday ?? 0, currency, privacyMode)} hoy frente a tu tope de ${formatMoney(goalsData?.dailyBudget.dailySpendingLimit ?? 0, currency, privacyMode)}.`,
+        detail: `Gastaste ${formatMoney(spentToday, currency, privacyMode)} hoy frente a tu tope de ${formatMoney(dailyLimit, currency, privacyMode)}.`,
         href: "/goals",
         cta: "Ver plan diario",
       });
+    } else if (dailyUsageRatio >= 0.9 && spentToday > 0) {
+      health -= 10;
+      items.push({
+        id: "daily-limit-90",
+        severity: "warning",
+        title: `Consumiste el ${Math.round(dailyUsageRatio * 100)}% de tu límite diario`,
+        detail: `Llevas ${formatMoney(spentToday, currency, privacyMode)} de ${formatMoney(dailyLimit, currency, privacyMode)} hoy. Evita gastos extra por el resto del día.`,
+        href: "/goals",
+        cta: "Ver límite",
+      });
     }
 
+    // 7. Open payable debts (if not already covered solely by overdue)
     if (payableOpen > 0) {
       if (accountsBalance > 0 && payableOpen > accountsBalance * 0.5) {
         health -= 12;
@@ -238,7 +309,7 @@ export function FinancialRadarSection({
       });
     }
 
-    if (receivableOpen > 0 && payableOpen === 0) {
+    if (receivableOpen > 0 && payableOpen === 0 && overdueDebts.length === 0) {
       items.push({
         id: "receivable-debts",
         severity: "info",
@@ -256,20 +327,31 @@ export function FinancialRadarSection({
         severity: "good",
         title: "¡Excelente salud financiera este mes!",
         detail:
-          "Tus cuentas, presupuestos, servicios y deudas están bajo control. Sigue registrando cada movimiento para mantener este ritmo.",
+          "Tus cuentas, presupuestos, servicios, metas y deudas están bajo control. Sigue registrando cada movimiento para mantener este ritmo.",
         href: "/goals",
         cta: "Ver objetivos",
       });
     }
 
+    const severityRank: Record<DiagnosticItem["severity"], number> = {
+      danger: 0,
+      warning: 1,
+      info: 2,
+      good: 3,
+    };
+    items.sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
+
     return {
-      diagnostics: items.slice(0, 4),
-      score: Math.max(20, Math.min(100, health)),
+      diagnostics: items.slice(0, 5),
+      score: Math.max(10, Math.min(100, health)),
     };
   }, [
+    activeGoals,
     analytics,
     accountsBalance,
+    budgetedCats.length,
     currency,
+    debtsData,
     dueSoonBills,
     exceededCats,
     goalsData,
@@ -557,20 +639,25 @@ export function FinancialRadarSection({
               Deudas y Préstamos
             </span>
             <span className="text-[11px] font-semibold text-slate-400">
-              {debtsData?.summary.openCount ?? 0} abiertas
+              {debtsData?.summary.openCount ?? 0}{" "}
+              {(debtsData?.summary.openCount ?? 0) === 1
+                ? "abierta"
+                : "abiertas"}
             </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <div>
               <p className="text-[10px] text-slate-400">Me deben</p>
               <p className="text-sm font-bold text-emerald-400 tabular-nums">
-                +{formatMoney(receivableOpen, currency, privacyMode)}
+                {receivableOpen > 0 ? "+" : ""}
+                {formatMoney(receivableOpen, currency, privacyMode)}
               </p>
             </div>
             <div className="text-right">
               <p className="text-[10px] text-slate-400">Yo debo</p>
               <p className="text-sm font-bold text-rose-400 tabular-nums">
-                -{formatMoney(payableOpen, currency, privacyMode)}
+                {payableOpen > 0 ? "-" : ""}
+                {formatMoney(payableOpen, currency, privacyMode)}
               </p>
             </div>
           </div>
@@ -614,7 +701,8 @@ export function FinancialRadarSection({
                 Presupuestos
               </span>
               <span className="text-[11px] font-semibold text-slate-400">
-                {budgetedCats.length} activos
+                {budgetedCats.length}{" "}
+                {budgetedCats.length === 1 ? "activo" : "activos"}
               </span>
             </div>
             <p className="mt-2 text-lg font-bold text-white">

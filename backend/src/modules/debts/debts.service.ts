@@ -6,14 +6,16 @@ import {
 import {
   AccountType,
   Currency,
+  Debt,
   DebtStatus,
   DebtType,
   Prisma,
   TransactionScope,
   TransactionType,
 } from '@prisma/client';
+import { diffCalendarDaysInTimeZone } from '../../common/utils/timezone.util';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreateDebtDto, PayDebtDto } from './dto/debt.dto';
+import { CreateDebtDto, PayDebtDto, UpdateDebtDto } from './dto/debt.dto';
 
 function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   if (value === null || value === undefined) return 0;
@@ -24,11 +26,51 @@ function toNumber(value: Prisma.Decimal | number | null | undefined): number {
 export class DebtsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private formatDebt(d: Debt, now: Date, timeZone?: string) {
+    const total = toNumber(d.totalAmount);
+    const paid = toNumber(d.paidAmount);
+    const remaining = Number(Math.max(0, total - paid).toFixed(2));
+    const progressPercent =
+      total > 0 ? Math.min(100, Number(((paid / total) * 100).toFixed(1))) : 0;
+
+    let daysUntilDue: number | null = null;
+    if (d.dueDate) {
+      daysUntilDue = diffCalendarDaysInTimeZone(d.dueDate, now, timeZone);
+    }
+    const isOverdue =
+      d.status === DebtStatus.OPEN &&
+      remaining > 0 &&
+      daysUntilDue !== null &&
+      daysUntilDue < 0;
+    const overdueDays = isOverdue && daysUntilDue !== null ? Math.abs(daysUntilDue) : 0;
+
+    return {
+      id: d.id,
+      personName: d.personName,
+      type: d.type,
+      totalAmount: total,
+      paidAmount: paid,
+      remainingAmount: remaining,
+      progressPercent,
+      currency: d.currency,
+      dueDate: d.dueDate,
+      daysUntilDue,
+      isOverdue,
+      overdueDays,
+      status: d.status,
+      notes: d.notes,
+      createdAt: d.createdAt,
+      updatedAt: d.updatedAt,
+    };
+  }
+
   async findAll(
     userId: string,
     query: { status?: 'ALL' | DebtStatus; currency?: Currency },
+    timeZone?: string,
   ) {
     const currency = query.currency ?? Currency.BOB;
+    const now = new Date();
     const all = await this.prisma.debt.findMany({
       where: { userId, currency },
       orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
@@ -38,32 +80,15 @@ export class DebtsService {
     let totalPayableOpen = 0;
 
     const formattedAll = all.map((d) => {
-      const total = toNumber(d.totalAmount);
-      const paid = toNumber(d.paidAmount);
-      const remaining = Number(Math.max(0, total - paid).toFixed(2));
-      const progressPercent =
-        total > 0 ? Math.min(100, Number(((paid / total) * 100).toFixed(1))) : 0;
-
+      const formatted = this.formatDebt(d, now, timeZone);
       if (d.status === DebtStatus.OPEN) {
-        if (d.type === DebtType.RECEIVABLE) totalReceivableOpen += remaining;
-        else totalPayableOpen += remaining;
+        if (d.type === DebtType.RECEIVABLE) {
+          totalReceivableOpen += formatted.remainingAmount;
+        } else {
+          totalPayableOpen += formatted.remainingAmount;
+        }
       }
-
-      return {
-        id: d.id,
-        personName: d.personName,
-        type: d.type,
-        totalAmount: total,
-        paidAmount: paid,
-        remainingAmount: remaining,
-        progressPercent,
-        currency: d.currency,
-        dueDate: d.dueDate,
-        status: d.status,
-        notes: d.notes,
-        createdAt: d.createdAt,
-        updatedAt: d.updatedAt,
-      };
+      return formatted;
     });
 
     const filtered =
@@ -82,11 +107,12 @@ export class DebtsService {
         ),
         openCount: formattedAll.filter((d) => d.status === DebtStatus.OPEN)
           .length,
+        overdueCount: formattedAll.filter((d) => d.isOverdue).length,
       },
     };
   }
 
-  async create(userId: string, dto: CreateDebtDto) {
+  async create(userId: string, dto: CreateDebtDto, timeZone?: string) {
     const total = new Prisma.Decimal(dto.totalAmount);
     const paid = new Prisma.Decimal(dto.paidAmount ?? 0);
     const currency = dto.currency ?? Currency.BOB;
@@ -171,14 +197,75 @@ export class DebtsService {
       });
     });
 
-    return {
-      ...created,
-      totalAmount: toNumber(created.totalAmount),
-      paidAmount: toNumber(created.paidAmount),
-    };
+    return this.formatDebt(created, new Date(), timeZone);
   }
 
-  async pay(userId: string, id: string, dto: PayDebtDto) {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateDebtDto,
+    timeZone?: string,
+  ) {
+    const existing = await this.prisma.debt.findFirst({
+      where: { id, userId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Registro de deuda no encontrado.');
+    }
+
+    if (
+      dto.type !== undefined &&
+      dto.type !== existing.type &&
+      existing.paidAmount.gt(0)
+    ) {
+      throw new BadRequestException(
+        'No puedes cambiar el tipo (Me deben / Yo debo) de una deuda que ya tiene abonos registrados.',
+      );
+    }
+
+    const nextTotal =
+      dto.totalAmount !== undefined
+        ? new Prisma.Decimal(dto.totalAmount)
+        : existing.totalAmount;
+
+    if (nextTotal.lt(existing.paidAmount)) {
+      throw new BadRequestException(
+        `El monto total no puede ser menor a lo ya abonado (${toNumber(existing.paidAmount)} ${existing.currency === Currency.USD ? 'USD' : 'Bs'}).`,
+      );
+    }
+
+    const nextStatus = existing.paidAmount.gte(nextTotal)
+      ? DebtStatus.PAID
+      : DebtStatus.OPEN;
+
+    let nextDueDate: Date | null | undefined = undefined;
+    if (dto.dueDate !== undefined) {
+      nextDueDate =
+        dto.dueDate === null || dto.dueDate === ''
+          ? null
+          : new Date(dto.dueDate);
+    }
+
+    const updated = await this.prisma.debt.update({
+      where: { id },
+      data: {
+        ...(dto.personName !== undefined
+          ? { personName: dto.personName.trim() }
+          : {}),
+        ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.totalAmount !== undefined ? { totalAmount: nextTotal } : {}),
+        ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}),
+        ...(dto.notes !== undefined
+          ? { notes: dto.notes ? dto.notes.trim() : null }
+          : {}),
+        status: nextStatus,
+      },
+    });
+
+    return this.formatDebt(updated, new Date(), timeZone);
+  }
+
+  async pay(userId: string, id: string, dto: PayDebtDto, timeZone?: string) {
     const amount = new Prisma.Decimal(dto.amount);
 
     return this.prisma.$transaction(async (tx) => {
@@ -262,11 +349,7 @@ export class DebtsService {
         },
       });
 
-      return {
-        ...updated,
-        totalAmount: toNumber(updated.totalAmount),
-        paidAmount: toNumber(updated.paidAmount),
-      };
+      return this.formatDebt(updated, new Date(), timeZone);
     });
   }
 

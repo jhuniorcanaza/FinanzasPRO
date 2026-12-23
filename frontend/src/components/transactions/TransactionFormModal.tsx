@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Camera,
+  Check,
   FileText,
   Flame,
   Loader2,
@@ -92,7 +93,9 @@ export function TransactionFormModal({
       setType(transactionToEdit.type === "INCOME" ? "INCOME" : "EXPENSE");
       setAmount(String(transactionToEdit.amount));
       setAccountId(transactionToEdit.accountId);
-      setCategoryId(transactionToEdit.categoryId ?? "");
+      setCategoryId(
+        transactionToEdit.categoryId ?? transactionToEdit.category?.id ?? "",
+      );
       setDescription(transactionToEdit.description);
       setNotes(transactionToEdit.notes ?? "");
       setDateValue(toLocalDateTimeInput(transactionToEdit.date));
@@ -357,7 +360,9 @@ export function TransactionFormModal({
               {isEditing ? "Editar movimiento" : "Registrar movimiento"}
             </h2>
             <p className="text-xs text-slate-400">
-              Se descuenta o suma automáticamente en la cuenta elegida.
+              {isEditing
+                ? "Actualiza los datos y recalcularemos el saldo de tu cuenta automáticamente."
+                : "Se descuenta o suma automáticamente en la cuenta elegida."}
             </p>
           </div>
           <button
@@ -468,17 +473,33 @@ export function TransactionFormModal({
                   <button
                     key={cat.id}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => setCategoryId(selected ? "" : cat.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    style={
                       selected
-                        ? "border-white bg-slate-800 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600"
+                        ? {
+                            borderColor: cat.color,
+                            backgroundColor: `${cat.color}22`,
+                            boxShadow: `0 0 0 2px ${cat.color}4d`,
+                          }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition ${
+                      selected
+                        ? "font-bold text-slate-100"
+                        : "border-slate-800 bg-slate-950 font-medium text-slate-300 hover:border-slate-600"
                     }`}
                   >
                     <span style={{ color: cat.color }}>
                       <CategoryIcon icon={cat.icon} className="h-3.5 w-3.5" />
                     </span>
                     {cat.name}
+                    {selected && (
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0"
+                        style={{ color: cat.color }}
+                      />
+                    )}
                     {cat.monthlyBudget !== null &&
                       cat.budgetStatus !== "OK" &&
                       cat.budgetStatus !== "NONE" && (

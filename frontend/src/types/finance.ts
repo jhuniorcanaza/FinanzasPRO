@@ -554,6 +554,9 @@ export interface DebtItem {
   progressPercent: number;
   currency: Currency;
   dueDate: string | null;
+  daysUntilDue?: number | null;
+  isOverdue?: boolean;
+  overdueDays?: number;
   status: DebtStatus;
   notes: string | null;
   createdAt: string;
@@ -568,6 +571,7 @@ export interface DebtsResponse {
     totalPayableOpen: number;
     netPosition: number;
     openCount: number;
+    overdueCount?: number;
   };
 }
 

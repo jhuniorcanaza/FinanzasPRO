@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -17,7 +18,7 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 import { DebtsService } from './debts.service';
-import { CreateDebtDto, PayDebtDto } from './dto/debt.dto';
+import { CreateDebtDto, PayDebtDto, UpdateDebtDto } from './dto/debt.dto';
 
 @ApiTags('Deudas (Me deben / Debo)')
 @ApiBearerAuth()
@@ -35,13 +36,27 @@ export class DebtsController {
     @Query('status') status?: 'ALL' | DebtStatus,
     @Query('currency') currency?: Currency,
   ) {
-    return this.debtsService.findAll(user.id, { status, currency });
+    return this.debtsService.findAll(
+      user.id,
+      { status, currency },
+      user.timezone,
+    );
   }
 
   @Post()
   @ApiOperation({ summary: 'Registrar nueva deuda (me deben o debo)' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateDebtDto) {
-    return this.debtsService.create(user.id, dto);
+    return this.debtsService.create(user.id, dto, user.timezone);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Editar persona, monto, fecha límite o detalle de una deuda' })
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateDebtDto,
+  ) {
+    return this.debtsService.update(user.id, id, dto, user.timezone);
   }
 
   @Post(':id/pay')
@@ -51,7 +66,7 @@ export class DebtsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: PayDebtDto,
   ) {
-    return this.debtsService.pay(user.id, id, dto);
+    return this.debtsService.pay(user.id, id, dto, user.timezone);
   }
 
   @Delete(':id')

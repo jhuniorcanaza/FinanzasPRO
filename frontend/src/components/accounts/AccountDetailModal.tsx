@@ -13,11 +13,13 @@ import { AccountIcon } from "./AccountIcon";
 
 interface AccountDetailModalProps {
   accountId: string | null;
+  privacyMode?: boolean;
   onClose: () => void;
 }
 
 export function AccountDetailModal({
   accountId,
+  privacyMode = false,
   onClose,
 }: AccountDetailModalProps) {
   const [data, setData] = useState<AccountDetailResponse | null>(null);
@@ -109,6 +111,7 @@ export function AccountDetailModal({
                   {formatMoney(
                     data.account.currentBalance,
                     data.account.currency,
+                    privacyMode,
                   )}
                 </p>
               </div>
@@ -168,7 +171,7 @@ export function AccountDetailModal({
                         }`}
                       >
                         {isIn ? "+" : "-"}
-                        {formatMoney(shownAmount, shownCurrency)}
+                        {formatMoney(shownAmount, shownCurrency, privacyMode)}
                       </span>
                     </div>
                   );

@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateDebtDto {
@@ -93,4 +94,42 @@ export class PayDebtDto {
   @IsString()
   @MaxLength(200)
   notes?: string;
+}
+
+export class UpdateDebtDto {
+  @ApiPropertyOptional({ example: 'Carlos Mamani' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'Ingresa el nombre de la persona.' })
+  @MinLength(2)
+  @MaxLength(80)
+  personName?: string;
+
+  @ApiPropertyOptional({ enum: DebtType })
+  @IsOptional()
+  @IsEnum(DebtType, { message: 'Tipo inválido (RECEIVABLE o PAYABLE).' })
+  type?: DebtType;
+
+  @ApiPropertyOptional({ example: 300 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01, { message: 'El monto debe ser mayor a 0.' })
+  totalAmount?: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Fecha límite ISO o null para quitar fecha límite.',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsDateString({}, { message: 'Ingresa una fecha límite válida.' })
+  dueDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(300)
+  notes?: string | null;
 }

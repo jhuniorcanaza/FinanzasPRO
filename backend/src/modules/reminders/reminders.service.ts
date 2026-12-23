@@ -10,6 +10,7 @@ import {
   TransactionType,
 } from '@prisma/client';
 import {
+  diffCalendarDaysInTimeZone,
   getTimeZoneBoundaries,
   getWallClockParts,
 } from '../../common/utils/timezone.util';
@@ -70,7 +71,6 @@ export class RemindersService {
   async findAll(userId: string, timeZone?: string) {
     const now = new Date();
     const tz = getTimeZoneBoundaries(timeZone, now);
-    const todayUtcMs = Date.UTC(tz.localYear, tz.localMonth - 1, tz.localDay);
     const soonCutoff = new Date(now.getTime() + 4 * 86_400_000);
     const goalSoonCutoff = new Date(now.getTime() + 8 * 86_400_000);
 
@@ -140,8 +140,11 @@ export class RemindersService {
     // 1. Automatic alerts for Basic Services & Fixed/Variable Bills
     for (const bill of upcomingBills) {
       const due = getWallClockParts(bill.nextDueDate, tz.timeZone);
-      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
-      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      const daysUntilDue = diffCalendarDaysInTimeZone(
+        bill.nextDueDate,
+        now,
+        tz.timeZone,
+      );
       if (daysUntilDue > 3) continue;
 
       const monthDiff =
@@ -187,9 +190,11 @@ export class RemindersService {
       );
       if (remaining <= 0) continue;
 
-      const due = getWallClockParts(debt.dueDate, tz.timeZone);
-      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
-      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      const daysUntilDue = diffCalendarDaysInTimeZone(
+        debt.dueDate,
+        now,
+        tz.timeZone,
+      );
       if (daysUntilDue > 3) continue;
 
       const curLabel = debt.currency === 'USD' ? 'USD' : 'Bs';
@@ -264,9 +269,11 @@ export class RemindersService {
       );
       if (remaining <= 0) continue;
 
-      const due = getWallClockParts(goal.targetDate, tz.timeZone);
-      const dueUtcMs = Date.UTC(due.year, due.month - 1, due.day);
-      const daysUntilDue = Math.round((dueUtcMs - todayUtcMs) / 86_400_000);
+      const daysUntilDue = diffCalendarDaysInTimeZone(
+        goal.targetDate,
+        now,
+        tz.timeZone,
+      );
       if (daysUntilDue > 7) continue;
 
       const curLabel = goal.currency === 'USD' ? 'USD' : 'Bs';

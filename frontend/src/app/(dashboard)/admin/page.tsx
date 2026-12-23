@@ -28,7 +28,12 @@ import type {
 } from "@/types/finance";
 
 export default function AdminPage() {
-  const { profile, loading: profileLoading, refreshProfile } = useUserProfile();
+  const {
+    profile,
+    loading: profileLoading,
+    privacyMode,
+    refreshProfile,
+  } = useUserProfile();
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -224,7 +229,7 @@ export default function AdminPage() {
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
             <span>MRR est.</span>
             <span className="font-bold text-emerald-400">
-              {formatMoney(estimatedMrr, "BOB")}/mes
+              {formatMoney(estimatedMrr, "BOB", privacyMode)}/mes
             </span>
             <span>a</span>
             <input

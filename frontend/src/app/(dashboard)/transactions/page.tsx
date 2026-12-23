@@ -648,7 +648,7 @@ export default function TransactionsPage() {
       </section>
 
       {/* Analytics charts */}
-      <ExpenseChartsPanel analytics={analytics} />
+      <ExpenseChartsPanel analytics={analytics} privacyMode={privacyMode} />
 
       {/* History + Filters */}
       <section className="rounded-2xl border border-slate-800 bg-[#121826] p-5">
@@ -875,7 +875,7 @@ export default function TransactionsPage() {
                                 setViewingReceipt({
                                   path: tx.receiptUrl!,
                                   title: tx.description,
-                                  subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
+                                  subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency, privacyMode)} · ${formatDateTime(tx.date)}`,
                                 })
                               }
                               className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
@@ -914,7 +914,7 @@ export default function TransactionsPage() {
                       }`}
                     >
                       {isTransfer ? "" : isIncome ? "+" : "-"}
-                      {formatMoney(tx.amount, tx.currency)}
+                      {formatMoney(tx.amount, tx.currency, privacyMode)}
                     </span>
 
                     {isEditable &&

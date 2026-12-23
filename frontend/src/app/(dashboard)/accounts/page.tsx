@@ -299,6 +299,7 @@ export default function AccountsPage() {
               {formatMoney(
                 data?.summary.businessCapitalByCurrency.USD ?? 0,
                 "USD",
+                privacyMode,
               )}
             </p>
           )}
@@ -615,11 +616,16 @@ export default function AccountsPage() {
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
                     <div className="text-right">
                       <p className="text-sm font-bold text-white">
-                        {formatMoney(tr.amount, tr.currency)}
+                        {formatMoney(tr.amount, tr.currency, privacyMode)}
                       </p>
                       {isCross && (
                         <p className="text-[11px] text-emerald-400">
-                          → {formatMoney(tr.destinationAmount, tr.destinationCurrency)}
+                          →{" "}
+                          {formatMoney(
+                            tr.destinationAmount,
+                            tr.destinationCurrency,
+                            privacyMode,
+                          )}
                         </p>
                       )}
                     </div>
@@ -697,6 +703,7 @@ export default function AccountsPage() {
 
       <AccountDetailModal
         accountId={detailAccountId}
+        privacyMode={privacyMode}
         onClose={() => setDetailAccountId(null)}
       />
     </div>

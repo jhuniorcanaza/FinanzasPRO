@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnApplicationBootstrap,
 } from '@nestjs/common';
 import {
   AccountType,
@@ -14,10 +16,16 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  diffCalendarDaysInTimeZone,
   getTimeZoneBoundaries,
   getWallClockParts,
   wallClockToUtcDate,
 } from '../../common/utils/timezone.util';
+import {
+  decryptFieldValue,
+  encryptFieldValue,
+  isEncryptedFieldValue,
+} from '../../common/security/field-crypto.util';
 import {
   ContributeGoalDto,
   SpendGoalDto,
@@ -65,7 +73,8 @@ function parseServiceDetails(raw: unknown): ServiceDetailItem[] {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const label = typeof rec.label === 'string' ? rec.label.trim() : '';
-    const value = typeof rec.value === 'string' ? rec.value.trim() : '';
+    const rawValue = typeof rec.value === 'string' ? rec.value.trim() : '';
+    const value = decryptFieldValue(rawValue).trim();
     if (!label || !value) continue;
     cleaned.push({
       label: label.slice(0, 50),
@@ -75,6 +84,15 @@ function parseServiceDetails(raw: unknown): ServiceDetailItem[] {
     if (cleaned.length >= 8) break;
   }
   return cleaned;
+}
+
+function encryptServiceDetailsForStorage(raw: unknown): ServiceDetailItem[] {
+  const cleaned = parseServiceDetails(raw);
+  return cleaned.map((item) => ({
+    label: item.label,
+    value: encryptFieldValue(item.value),
+    ...(item.secret === true ? { secret: true } : {}),
+  }));
 }
 
 function sanitizeReceiptPaths(
@@ -173,8 +191,57 @@ function computeBillMetrics(
 }
 
 @Injectable()
-export class GoalsService {
+export class GoalsService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(GoalsService.name);
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onApplicationBootstrap() {
+    // Non-blocking background upgrade: encrypt any legacy plaintext serviceDetails rows
+    // once the new backend boots in production (zero downtime before deploy).
+    void this.encryptLegacyServiceDetails().catch((err) => {
+      this.logger.warn(
+        `No se pudo verificar el cifrado de datos de servicios al iniciar: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
+  async encryptLegacyServiceDetails(): Promise<number> {
+    const rows = await this.prisma.recurringExpense.findMany({
+      select: { id: true, serviceDetails: true },
+    });
+    let upgraded = 0;
+    for (const row of rows) {
+      if (!Array.isArray(row.serviceDetails) || row.serviceDetails.length === 0) {
+        continue;
+      }
+      const needsEncryption = row.serviceDetails.some((item) => {
+        if (!item || typeof item !== 'object') return false;
+        const val = (item as Record<string, unknown>).value;
+        return (
+          typeof val === 'string' &&
+          val.trim().length > 0 &&
+          !isEncryptedFieldValue(val.trim())
+        );
+      });
+      if (!needsEncryption) continue;
+
+      const encrypted = encryptServiceDetailsForStorage(row.serviceDetails);
+      await this.prisma.recurringExpense.update({
+        where: { id: row.id },
+        data: {
+          serviceDetails: encrypted as unknown as Prisma.InputJsonValue,
+        },
+      });
+      upgraded += 1;
+    }
+    if (upgraded > 0) {
+      this.logger.log(
+        `Cifrados en reposo (AES-256-GCM) los identificadores de ${upgraded} servicio(s).`,
+      );
+    }
+    return upgraded;
+  }
 
   private formatGoal(
     goal: Prisma.GoalGetPayload<{
@@ -189,6 +256,7 @@ export class GoalsService {
       };
     }>,
     now: Date,
+    timeZone?: string,
   ) {
     const targetAmount = toNumber(goal.targetAmount);
     const currentAmount = toNumber(goal.currentAmount);
@@ -204,31 +272,11 @@ export class GoalsService {
         ? Math.min(100, Number(((currentAmount / targetAmount) * 100).toFixed(1)))
         : 0;
 
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-    const targetDay = new Date(
-      goal.targetDate.getFullYear(),
-      goal.targetDate.getMonth(),
-      goal.targetDate.getDate(),
-      23,
-      59,
-      59,
-      999,
-    );
-
-    const diffDays = Math.ceil(
-      (targetDay.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24),
-    );
+    // Unified timezone-aware calendar day diff (matches /reminders and /bills)
+    const diffDays = diffCalendarDaysInTimeZone(goal.targetDate, now, timeZone);
     const isOverdue =
       !isPurchased &&
-      diffDays <= 0 &&
+      diffDays < 0 &&
       goal.status === GoalStatus.ACTIVE &&
       remainingAmount > 0;
     const daysRemaining = Math.max(0, diffDays);
@@ -345,7 +393,7 @@ export class GoalsService {
         }),
       ]);
 
-    const formattedGoals = goals.map((g) => this.formatGoal(g, now));
+    const formattedGoals = goals.map((g) => this.formatGoal(g, now, tz));
     const activeGoals = formattedGoals.filter(
       (g) => g.status === GoalStatus.ACTIVE && g.remainingAmount > 0,
     );
@@ -538,7 +586,7 @@ export class GoalsService {
     };
   }
 
-  async createGoal(userId: string, dto: CreateGoalDto) {
+  async createGoal(userId: string, dto: CreateGoalDto, timeZone?: string) {
     const targetAmount = new Prisma.Decimal(dto.targetAmount);
     const currentAmount = new Prisma.Decimal(dto.currentAmount ?? 0);
     const currency = dto.currency ?? Currency.BOB;
@@ -627,10 +675,15 @@ export class GoalsService {
       });
     });
 
-    return this.formatGoal(created, new Date());
+    return this.formatGoal(created, new Date(), timeZone);
   }
 
-  async updateGoal(userId: string, id: string, dto: UpdateGoalDto) {
+  async updateGoal(
+    userId: string,
+    id: string,
+    dto: UpdateGoalDto,
+    timeZone?: string,
+  ) {
     const existing = await this.prisma.goal.findFirst({
       where: { id, userId },
     });
@@ -676,10 +729,15 @@ export class GoalsService {
       },
     });
 
-    return this.formatGoal(updated, new Date());
+    return this.formatGoal(updated, new Date(), timeZone);
   }
 
-  async contribute(userId: string, goalId: string, dto: ContributeGoalDto) {
+  async contribute(
+    userId: string,
+    goalId: string,
+    dto: ContributeGoalDto,
+    timeZone?: string,
+  ) {
     const amount = new Prisma.Decimal(dto.amount);
     const shouldDeduct = dto.deductFromAccount !== false;
 
@@ -765,11 +823,16 @@ export class GoalsService {
         },
       });
 
-      return this.formatGoal(updated, new Date());
+      return this.formatGoal(updated, new Date(), timeZone);
     });
   }
 
-  async withdraw(userId: string, goalId: string, dto: WithdrawGoalDto) {
+  async withdraw(
+    userId: string,
+    goalId: string,
+    dto: WithdrawGoalDto,
+    timeZone?: string,
+  ) {
     const amount = new Prisma.Decimal(dto.amount);
 
     return this.prisma.$transaction(async (tx) => {
@@ -847,11 +910,16 @@ export class GoalsService {
         },
       });
 
-      return this.formatGoal(updated, new Date());
+      return this.formatGoal(updated, new Date(), timeZone);
     });
   }
 
-  async spend(userId: string, goalId: string, dto: SpendGoalDto) {
+  async spend(
+    userId: string,
+    goalId: string,
+    dto: SpendGoalDto,
+    timeZone?: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const goal = await tx.goal.findFirst({ where: { id: goalId, userId } });
       if (!goal) {
@@ -994,7 +1062,7 @@ export class GoalsService {
       });
 
       return {
-        goal: this.formatGoal(updated, new Date()),
+        goal: this.formatGoal(updated, new Date(), timeZone),
         savedUsed: toNumber(saved),
         actualAmount: toNumber(actual),
         surplusReturned,
@@ -1041,7 +1109,7 @@ export class GoalsService {
         nextDueDate,
         paymentUrl: sanitizePaymentUrl(dto.paymentUrl),
         isAutoDebit: dto.isAutoDebit ?? false,
-        serviceDetails: parseServiceDetails(
+        serviceDetails: encryptServiceDetailsForStorage(
           dto.serviceDetails,
         ) as unknown as Prisma.InputJsonValue,
         notes: dto.notes?.trim() || null,
@@ -1096,7 +1164,7 @@ export class GoalsService {
           : {}),
         ...(dto.serviceDetails !== undefined
           ? {
-              serviceDetails: parseServiceDetails(
+              serviceDetails: encryptServiceDetailsForStorage(
                 dto.serviceDetails,
               ) as unknown as Prisma.InputJsonValue,
             }
@@ -1234,6 +1302,7 @@ export class GoalsService {
             updatedBill.lastPaidAmount !== null
               ? toNumber(updatedBill.lastPaidAmount)
               : null,
+          serviceDetails: parseServiceDetails(updatedBill.serviceDetails),
         },
         transactionId: transaction.id,
         paidAmount: toNumber(paidAmount),

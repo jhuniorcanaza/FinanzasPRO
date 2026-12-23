@@ -85,6 +85,32 @@ export function formatLocalDateKey(date: Date, timeZone: string): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
+/**
+ * Computes exact whole calendar days between `now` and `targetDate`
+ * in the user's IANA timezone (e.g. America/La_Paz).
+ * Positive = future days left, 0 = today, negative = days overdue.
+ */
+export function diffCalendarDaysInTimeZone(
+  targetDate: Date,
+  now: Date = new Date(),
+  timeZone?: string | null,
+): number {
+  const tz = sanitizeTimeZone(timeZone);
+  const todayParts = getWallClockParts(now, tz);
+  const targetParts = getWallClockParts(targetDate, tz);
+  const todayUtcMs = Date.UTC(
+    todayParts.year,
+    todayParts.month - 1,
+    todayParts.day,
+  );
+  const targetUtcMs = Date.UTC(
+    targetParts.year,
+    targetParts.month - 1,
+    targetParts.day,
+  );
+  return Math.round((targetUtcMs - todayUtcMs) / 86_400_000);
+}
+
 export function getTimeZoneBoundaries(
   timeZone?: string | null,
   now: Date = new Date(),

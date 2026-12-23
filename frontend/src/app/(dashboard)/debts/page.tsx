@@ -2,18 +2,21 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
   HandCoins,
   Loader2,
+  Pencil,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getCachedApi } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, toLocalDateInput } from "@/lib/format";
 import type {
   AccountsResponse,
   Currency,
@@ -38,8 +41,9 @@ export default function DebtsPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Create modal
+  // Create / Edit modal
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<DebtItem | null>(null);
   const [personName, setPersonName] = useState("");
   const [debtType, setDebtType] = useState<DebtType>("RECEIVABLE");
   const [totalAmount, setTotalAmount] = useState("");
@@ -47,6 +51,9 @@ export default function DebtsPage() {
   const [notes, setNotes] = useState("");
   const [affectAccount, setAffectAccount] = useState(false);
   const [createAccountId, setCreateAccountId] = useState("");
+
+  // Inline delete confirm
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Pay modal
   const [payDebt, setPayDebt] = useState<DebtItem | null>(null);
@@ -83,10 +90,71 @@ export default function DebtsPage() {
     loadData();
   }, [loadData]);
 
-  async function handleCreate(e: FormEvent) {
+  function openCreateModal() {
+    setEditingDebt(null);
+    setPersonName("");
+    setDebtType("RECEIVABLE");
+    setTotalAmount("");
+    setDueDate("");
+    setNotes("");
+    setAffectAccount(false);
+    setCreateAccountId(matchingAccounts[0]?.id ?? "");
+    setCreateOpen(true);
+  }
+
+  function openEditModal(item: DebtItem) {
+    setEditingDebt(item);
+    setPersonName(item.personName);
+    setDebtType(item.type);
+    setTotalAmount(String(item.totalAmount));
+    setDueDate(toLocalDateInput(item.dueDate));
+    setNotes(item.notes ?? "");
+    setAffectAccount(false);
+    setCreateAccountId("");
+    setCreateOpen(true);
+  }
+
+  async function handleSaveDebt(e: FormEvent) {
     e.preventDefault();
     const num = Number(totalAmount);
     if (!Number.isFinite(num) || num <= 0) return;
+
+    if (editingDebt) {
+      if (num < editingDebt.paidAmount) {
+        setError(
+          `El monto total no puede ser menor a lo ya abonado (${formatMoney(editingDebt.paidAmount, editingDebt.currency)}).`,
+        );
+        return;
+      }
+      setSaving(true);
+      setError(null);
+      try {
+        await apiFetch(`/debts/${editingDebt.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            personName: personName.trim(),
+            ...(editingDebt.paidAmount === 0 ? { type: debtType } : {}),
+            totalAmount: Number(num.toFixed(2)),
+            dueDate: dueDate
+              ? new Date(`${dueDate}T23:59:59`).toISOString()
+              : null,
+            notes: notes.trim() || null,
+          }),
+        });
+        setCreateOpen(false);
+        setEditingDebt(null);
+        showToast("Deuda actualizada correctamente.");
+        await Promise.all([loadData(), refreshShellStats()]);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "No se pudo actualizar la deuda.",
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (affectAccount && !createAccountId) {
       setError("Selecciona la cuenta donde se refleja el movimiento.");
       return;
@@ -101,7 +169,9 @@ export default function DebtsPage() {
           type: debtType,
           totalAmount: Number(num.toFixed(2)),
           currency,
-          ...(dueDate ? { dueDate: new Date(`${dueDate}T23:59:59`).toISOString() } : {}),
+          ...(dueDate
+            ? { dueDate: new Date(`${dueDate}T23:59:59`).toISOString() }
+            : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(affectAccount
             ? { affectAccount: true, accountId: createAccountId }
@@ -162,8 +232,9 @@ export default function DebtsPage() {
   async function handleDelete(item: DebtItem) {
     try {
       await apiFetch(`/debts/${item.id}`, { method: "DELETE" });
+      setConfirmDeleteId(null);
       showToast("Registro eliminado.");
-      await loadData();
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar.");
     }
@@ -211,12 +282,8 @@ export default function DebtsPage() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setAffectAccount(false);
-              setCreateAccountId(matchingAccounts[0]?.id ?? "");
-              setCreateOpen(true);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+            onClick={openCreateModal}
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
           >
             <Plus className="h-4 w-4" />
             Nuevo registro
@@ -301,20 +368,38 @@ export default function DebtsPage() {
           {filteredItems.map((item) => {
             const isReceivable = item.type === "RECEIVABLE";
             const isPaid = item.status === "PAID";
+            const isOverdue = !isPaid && Boolean(item.isOverdue);
+            const daysUntilDue = item.daysUntilDue ?? null;
+            const isDueSoon =
+              !isPaid &&
+              !isOverdue &&
+              daysUntilDue !== null &&
+              daysUntilDue >= 0 &&
+              daysUntilDue <= 3;
+            const isConfirmingDelete = confirmDeleteId === item.id;
+
             return (
               <article
                 key={item.id}
-                className={`rounded-2xl border bg-[#121826] p-5 ${
-                  isPaid ? "border-slate-800/70 opacity-70" : "border-slate-800"
+                className={`rounded-2xl border bg-[#121826] p-5 transition ${
+                  isPaid
+                    ? "border-slate-800/70 opacity-70"
+                    : isOverdue
+                      ? "border-rose-500/50"
+                      : isDueSoon
+                        ? "border-amber-500/40"
+                        : "border-slate-800"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     <div
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                        isReceivable
-                          ? "bg-emerald-500/15 text-emerald-400"
-                          : "bg-rose-500/15 text-rose-400"
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                        isOverdue
+                          ? "bg-rose-500/20 text-rose-400"
+                          : isReceivable
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-rose-500/15 text-rose-400"
                       }`}
                     >
                       {isReceivable ? (
@@ -323,8 +408,8 @@ export default function DebtsPage() {
                         <ArrowUpRight className="h-5 w-5" />
                       )}
                     </div>
-                    <div>
-                      <h3 className="text-base font-bold text-white">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-bold text-white">
                         {item.personName}
                       </h3>
                       <p className="text-xs text-slate-400">
@@ -333,15 +418,35 @@ export default function DebtsPage() {
                           ? ` · Vence: ${new Date(item.dueDate).toLocaleDateString("es-BO")}`
                           : ""}
                       </p>
+                      {!isPaid && (isOverdue || isDueSoon) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {isOverdue ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-[11px] font-bold text-rose-300">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              Vencida hace {item.overdueDays ?? 1}{" "}
+                              {(item.overdueDays ?? 1) === 1 ? "día" : "días"}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                              <CalendarClock className="h-3 w-3 shrink-0" />
+                              {daysUntilDue === 0
+                                ? "Vence hoy"
+                                : `Vence en ${daysUntilDue} ${daysUntilDue === 1 ? "día" : "días"}`}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                       isPaid
                         ? "bg-emerald-500/20 text-emerald-300"
-                        : isReceivable
-                          ? "bg-sky-500/15 text-sky-300"
-                          : "bg-rose-500/15 text-rose-300"
+                        : isOverdue
+                          ? "bg-rose-500/20 text-rose-300"
+                          : isReceivable
+                            ? "bg-sky-500/15 text-sky-300"
+                            : "bg-rose-500/15 text-rose-300"
                     }`}
                   >
                     {isPaid ? "Saldada" : `${item.progressPercent}%`}
@@ -371,7 +476,7 @@ export default function DebtsPage() {
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
                   {!isPaid ? (
                     <button
                       type="button"
@@ -390,13 +495,43 @@ export default function DebtsPage() {
                     </span>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(item)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {isConfirmingDelete ? (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800"
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item)}
+                        className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400"
+                      >
+                        Borrar
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(item)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                        title="Editar deuda"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                        title="Eliminar registro"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -404,15 +539,27 @@ export default function DebtsPage() {
         </div>
       )}
 
-      {/* Create Debt Modal */}
+      {/* Create / Edit Debt Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
           <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white">Nuevo registro de deuda</h2>
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  {editingDebt ? "Editar deuda" : "Nuevo registro de deuda"}
+                </h2>
+                {editingDebt && (
+                  <p className="text-xs text-slate-400">
+                    Actualiza nombre, monto total, fecha límite o detalle.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={() => {
+                  setCreateOpen(false);
+                  setEditingDebt(null);
+                }}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-5 w-5" />
@@ -422,8 +569,9 @@ export default function DebtsPage() {
             <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
               <button
                 type="button"
+                disabled={Boolean(editingDebt && editingDebt.paidAmount > 0)}
                 onClick={() => setDebtType("RECEIVABLE")}
-                className={`rounded-lg py-1.5 text-xs font-semibold ${
+                className={`rounded-lg py-1.5 text-xs font-semibold disabled:opacity-60 ${
                   debtType === "RECEIVABLE"
                     ? "bg-emerald-500 text-slate-950"
                     : "text-slate-400"
@@ -433,8 +581,9 @@ export default function DebtsPage() {
               </button>
               <button
                 type="button"
+                disabled={Boolean(editingDebt && editingDebt.paidAmount > 0)}
                 onClick={() => setDebtType("PAYABLE")}
-                className={`rounded-lg py-1.5 text-xs font-semibold ${
+                className={`rounded-lg py-1.5 text-xs font-semibold disabled:opacity-60 ${
                   debtType === "PAYABLE"
                     ? "bg-rose-500 text-white"
                     : "text-slate-400"
@@ -443,8 +592,19 @@ export default function DebtsPage() {
                 Yo debo
               </button>
             </div>
+            {editingDebt && editingDebt.paidAmount > 0 && (
+              <p className="-mt-2 mb-3 text-[11px] text-slate-400">
+                El tipo queda bloqueado porque ya registraste abonos (
+                {formatMoney(
+                  editingDebt.paidAmount,
+                  editingDebt.currency,
+                  privacyMode,
+                )}
+                ).
+              </p>
+            )}
 
-            <form onSubmit={handleCreate} className="space-y-4">
+            <form onSubmit={handleSaveDebt} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
                   Nombre de la persona / cliente
@@ -462,12 +622,20 @@ export default function DebtsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Monto total ({currency})
+                    Monto total (
+                    {(editingDebt?.currency ?? currency) === "USD"
+                      ? "USD"
+                      : "Bs"}
+                    )
                   </label>
                   <input
                     type="number"
                     step="0.01"
-                    min="0.01"
+                    min={
+                      editingDebt && editingDebt.paidAmount > 0
+                        ? editingDebt.paidAmount
+                        : 0.01
+                    }
                     required
                     value={totalAmount}
                     onChange={(e) => setTotalAmount(e.target.value)}
@@ -476,9 +644,20 @@ export default function DebtsPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-300">
-                    Fecha límite (opcional)
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">
+                      Fecha límite (opcional)
+                    </label>
+                    {dueDate && (
+                      <button
+                        type="button"
+                        onClick={() => setDueDate("")}
+                        className="text-[11px] font-medium text-slate-400 hover:text-rose-400"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="date"
                     value={dueDate}
@@ -501,63 +680,68 @@ export default function DebtsPage() {
                 />
               </div>
 
-              {/* Optional link with real account balance */}
-              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
-                <label className="flex cursor-pointer items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={affectAccount}
-                    disabled={matchingAccounts.length === 0}
-                    onChange={(e) => {
-                      setAffectAccount(e.target.checked);
-                      if (e.target.checked && !createAccountId) {
-                        setCreateAccountId(matchingAccounts[0]?.id ?? "");
-                      }
-                    }}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-emerald-500"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white">
-                      {debtType === "RECEIVABLE"
-                        ? "Descontar este préstamo de una de mis cuentas hoy"
-                        : "Sumar este préstamo recibido a una de mis cuentas hoy"}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      {debtType === "RECEIVABLE"
-                        ? "Actívalo si hoy prestaste dinero desde tu banco o efectivo. Déjalo sin marcar si te deben por una venta fiada o préstamo antiguo."
-                        : "Actívalo si hoy te depositaron o entregaron el préstamo. Déjalo sin marcar si es una deuda anterior o compra a crédito."}
-                    </p>
-                  </div>
-                </label>
+              {/* Optional link with real account balance (create only) */}
+              {!editingDebt && (
+                <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={affectAccount}
+                      disabled={matchingAccounts.length === 0}
+                      onChange={(e) => {
+                        setAffectAccount(e.target.checked);
+                        if (e.target.checked && !createAccountId) {
+                          setCreateAccountId(matchingAccounts[0]?.id ?? "");
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-emerald-500"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-white">
+                        {debtType === "RECEIVABLE"
+                          ? "Descontar este préstamo de una de mis cuentas hoy"
+                          : "Sumar este préstamo recibido a una de mis cuentas hoy"}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {debtType === "RECEIVABLE"
+                          ? "Actívalo si hoy prestaste dinero desde tu banco o efectivo. Déjalo sin marcar si te deben por una venta fiada o préstamo antiguo."
+                          : "Actívalo si hoy te depositaron o entregaron el préstamo. Déjalo sin marcar si es una deuda anterior o compra a crédito."}
+                      </p>
+                    </div>
+                  </label>
 
-                {affectAccount && matchingAccounts.length > 0 && (
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                      {debtType === "RECEIVABLE"
-                        ? "Cuenta desde donde prestaste"
-                        : "Cuenta donde ingresó el préstamo"}
-                    </label>
-                    <select
-                      value={createAccountId}
-                      required
-                      onChange={(e) => setCreateAccountId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
-                    >
-                      {matchingAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name} (
-                          {formatMoney(acc.currentBalance, acc.currency)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
+                  {affectAccount && matchingAccounts.length > 0 && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                        {debtType === "RECEIVABLE"
+                          ? "Cuenta desde donde prestaste"
+                          : "Cuenta donde ingresó el préstamo"}
+                      </label>
+                      <select
+                        value={createAccountId}
+                        required
+                        onChange={(e) => setCreateAccountId(e.target.value)}
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                      >
+                        {matchingAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} (
+                            {formatMoney(acc.currentBalance, acc.currency)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setCreateOpen(false)}
+                  onClick={() => {
+                    setCreateOpen(false);
+                    setEditingDebt(null);
+                  }}
                   className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300"
                 >
                   Cancelar
@@ -567,7 +751,11 @@ export default function DebtsPage() {
                   disabled={saving}
                   className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
                 >
-                  {saving ? "Guardando..." : "Guardar"}
+                  {saving
+                    ? "Guardando..."
+                    : editingDebt
+                      ? "Guardar cambios"
+                      : "Guardar"}
                 </button>
               </div>
             </form>
@@ -588,7 +776,11 @@ export default function DebtsPage() {
                 </h2>
                 <p className="text-xs text-slate-400">
                   {payDebt.personName} · Pendiente:{" "}
-                  {formatMoney(payDebt.remainingAmount, payDebt.currency)}
+                  {formatMoney(
+                    payDebt.remainingAmount,
+                    payDebt.currency,
+                    privacyMode,
+                  )}
                 </p>
               </div>
               <button
@@ -603,7 +795,7 @@ export default function DebtsPage() {
             <form onSubmit={handlePay} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Monto ({payDebt.currency})
+                  Monto ({payDebt.currency === "USD" ? "USD" : "Bs"})
                 </label>
                 <input
                   type="number"

@@ -8,12 +8,14 @@ import type { ResaleItem } from "@/types/finance";
 
 interface ResaleDetailModalProps {
   item: ResaleItem | null;
+  privacyMode?: boolean;
   onClose: () => void;
   onUpdated: (message: string) => void;
 }
 
 export function ResaleDetailModal({
   item,
+  privacyMode = false,
   onClose,
   onUpdated,
 }: ResaleDetailModalProps) {
@@ -136,7 +138,7 @@ export function ResaleDetailModal({
                   <>
                     {" · "}Costo unitario:{" "}
                     <span className="font-semibold text-amber-300">
-                      {formatMoney(item.unitCost, item.currency)} c/u
+                      {formatMoney(item.unitCost, item.currency, privacyMode)} c/u
                     </span>
                   </>
                 )}
@@ -156,11 +158,11 @@ export function ResaleDetailModal({
                 Compra{isMultiUnit ? ` (${item.quantity}x)` : ""}
               </p>
               <p className="mt-1 text-sm font-bold text-white">
-                {formatMoney(item.purchasePrice, item.currency)}
+                {formatMoney(item.purchasePrice, item.currency, privacyMode)}
               </p>
               {isMultiUnit && (
                 <p className="text-[10px] text-slate-400">
-                  {formatMoney(item.unitPurchasePrice, item.currency)} c/u
+                  {formatMoney(item.unitPurchasePrice, item.currency, privacyMode)} c/u
                 </p>
               )}
             </div>
@@ -168,7 +170,7 @@ export function ResaleDetailModal({
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
               <p className="text-[11px] text-slate-400">Costos extra</p>
               <p className="mt-1 text-sm font-bold text-amber-300">
-                {formatMoney(item.extraCostsTotal, item.currency)}
+                {formatMoney(item.extraCostsTotal, item.currency, privacyMode)}
               </p>
             </div>
 
@@ -184,6 +186,7 @@ export function ResaleDetailModal({
                     ? item.remainingCapitalInStock
                     : item.totalInvested,
                   item.currency,
+                  privacyMode,
                 )}
               </p>
             </div>
@@ -199,7 +202,7 @@ export function ResaleDetailModal({
                   }`}
                 >
                   {item.netProfit >= 0 ? "+" : ""}
-                  {formatMoney(item.netProfit, item.currency)}{" "}
+                  {formatMoney(item.netProfit, item.currency, privacyMode)}{" "}
                   {item.roiPercent !== null ? `(${item.roiPercent}%)` : ""}
                 </p>
               ) : (
@@ -235,11 +238,18 @@ export function ResaleDetailModal({
                           {sale.quantity}x
                         </span>
                         <span className="text-xs font-semibold text-white">
-                          Vendido en {formatMoney(sale.salePrice, sale.currency)}
+                          Vendido en{" "}
+                          {formatMoney(sale.salePrice, sale.currency, privacyMode)}
                         </span>
                         {sale.quantity > 1 && (
                           <span className="text-[11px] text-slate-400">
-                            ({formatMoney(sale.unitSalePrice, sale.currency)} c/u)
+                            (
+                            {formatMoney(
+                              sale.unitSalePrice,
+                              sale.currency,
+                              privacyMode,
+                            )}{" "}
+                            c/u)
                           </span>
                         )}
                       </div>
@@ -250,7 +260,7 @@ export function ResaleDetailModal({
                         {sale.buyerName ? ` · Compró: ${sale.buyerName}` : ""} ·{" "}
                         {formatDateTime(sale.saleDate)}
                         {sale.deliveryCost > 0
-                          ? ` · Envío: -${formatMoney(sale.deliveryCost, sale.currency)}`
+                          ? ` · Envío: -${formatMoney(sale.deliveryCost, sale.currency, privacyMode)}`
                           : ""}
                       </p>
                       {sale.notes && (
@@ -270,7 +280,7 @@ export function ResaleDetailModal({
                           }`}
                         >
                           {sale.netProfit >= 0 ? "+" : ""}
-                          {formatMoney(sale.netProfit, sale.currency)}
+                          {formatMoney(sale.netProfit, sale.currency, privacyMode)}
                         </p>
                         <p className="text-[10px] text-slate-400">
                           ROI {sale.roiPercent}% · Venta #{sales.length - idx}
@@ -327,7 +337,7 @@ export function ResaleDetailModal({
                         }`}
                       >
                         {isSale ? "+" : "-"}
-                        {formatMoney(tx.amount, tx.currency)}
+                        {formatMoney(tx.amount, tx.currency, privacyMode)}
                       </span>
                       {isExtra && (
                         <button

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useUserProfile } from "@/components/UserProfileContext";
 import { apiFetch, getCachedApi } from "@/lib/api";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, maskMoneyInText } from "@/lib/format";
 import {
   inferReminderHref,
   isNotificationSoundEnabled,
@@ -462,7 +462,7 @@ export default function RemindersPage() {
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-slate-300">
-                          {alert.subtitle}
+                          {maskMoneyInText(alert.subtitle, privacyMode)}
                         </p>
                         <p className="mt-0.5 text-xs font-bold text-white">
                           Monto:{" "}

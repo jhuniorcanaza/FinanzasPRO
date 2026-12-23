@@ -17,9 +17,13 @@ import { CategoryIcon } from "./CategoryIcon";
 
 interface ExpenseChartsPanelProps {
   analytics: TransactionsAnalyticsResponse | null;
+  privacyMode?: boolean;
 }
 
-export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
+export function ExpenseChartsPanel({
+  analytics,
+  privacyMode = false,
+}: ExpenseChartsPanelProps) {
   if (!analytics) return null;
 
   const { byCategory, byAccount, currency } = analytics;
@@ -41,7 +45,7 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
             </p>
           </div>
           <span className="text-xs font-semibold text-rose-400">
-            {formatMoney(analytics.totals.expense, currency)}
+            {formatMoney(analytics.totals.expense, currency, privacyMode)}
           </span>
         </div>
 
@@ -76,7 +80,9 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                       boxShadow: "0 10px 25px -8px rgba(15,23,42,0.18)",
                     }}
                     itemStyle={{ color: "var(--chart-tooltip-text)" }}
-                    formatter={(val) => formatMoney(Number(val), currency)}
+                    formatter={(val) =>
+                      formatMoney(Number(val), currency, privacyMode)
+                    }
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -93,7 +99,7 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                       {cat.name}
                     </span>
                     <span className="font-semibold text-white">
-                      {formatMoney(cat.total, currency)}{" "}
+                      {formatMoney(cat.total, currency, privacyMode)}{" "}
                       <span className="font-normal text-slate-400">
                         ({cat.percentage}%)
                       </span>
@@ -146,6 +152,9 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                     axisLine={false}
                     tickLine={false}
                     width={45}
+                    tickFormatter={(v) =>
+                      privacyMode ? "•••" : Number(v).toLocaleString("es-BO")
+                    }
                   />
                   <Tooltip
                     contentStyle={{
@@ -157,7 +166,9 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                       boxShadow: "0 10px 25px -8px rgba(15,23,42,0.18)",
                     }}
                     itemStyle={{ color: "var(--chart-tooltip-text)" }}
-                    formatter={(val) => formatMoney(Number(val), currency)}
+                    formatter={(val) =>
+                      formatMoney(Number(val), currency, privacyMode)
+                    }
                   />
                   <Bar
                     dataKey="income"
@@ -189,7 +200,7 @@ export function ExpenseChartsPanel({ analytics }: ExpenseChartsPanelProps) {
                     {acc.name}
                   </span>
                   <span className="text-rose-400">
-                    -{formatMoney(acc.expense, currency)}
+                    -{formatMoney(acc.expense, currency, privacyMode)}
                   </span>
                 </div>
               ))}

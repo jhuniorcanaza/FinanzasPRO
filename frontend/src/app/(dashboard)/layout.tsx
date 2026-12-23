@@ -43,7 +43,7 @@ import {
   getBrowserTimeZone,
   prefetchApi,
 } from "@/lib/api";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDateTime, formatMoney, maskMoneyInText } from "@/lib/format";
 import {
   inferReminderHref,
   playNotificationChime,
@@ -812,7 +812,7 @@ export default function DashboardLayout({
                               </p>
                             </div>
                             <p className="mt-0.5 text-[11px] text-slate-300">
-                              {alert.subtitle}
+                              {maskMoneyInText(alert.subtitle, privacyMode)}
                             </p>
                             <p className="mt-0.5 text-[11px] font-semibold text-emerald-400">
                               {formatMoney(

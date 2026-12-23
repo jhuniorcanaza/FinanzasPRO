@@ -510,14 +510,14 @@ export default function ResalePage() {
                           : "Precio compra:"}
                       </span>
                       <span className="font-medium text-slate-200">
-                        {formatMoney(item.purchasePrice, item.currency)}
+                        {formatMoney(item.purchasePrice, item.currency, privacyMode)}
                       </span>
                     </div>
                     {isMultiUnit && (
                       <div className="flex justify-between">
                         <span className="text-slate-400">Costo por unidad:</span>
                         <span className="font-semibold text-sky-300">
-                          {formatMoney(item.unitCost, item.currency)} c/u
+                          {formatMoney(item.unitCost, item.currency, privacyMode)} c/u
                         </span>
                       </div>
                     )}
@@ -526,7 +526,7 @@ export default function ResalePage() {
                         Costos extra (pasajes/otros):
                       </span>
                       <span className="font-medium text-amber-300">
-                        {formatMoney(item.extraCostsTotal, item.currency)}
+                        {formatMoney(item.extraCostsTotal, item.currency, privacyMode)}
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-slate-800 pt-1.5 font-semibold">
@@ -541,6 +541,7 @@ export default function ResalePage() {
                             ? item.remainingCapitalInStock
                             : item.totalInvested,
                           item.currency,
+                          privacyMode,
                         )}
                       </span>
                     </div>
@@ -556,7 +557,7 @@ export default function ResalePage() {
                                 : "Vendido en:"}
                             </span>
                             <span className="font-semibold text-sky-300">
-                              {formatMoney(item.salePrice, item.currency)}
+                              {formatMoney(item.salePrice, item.currency, privacyMode)}
                             </span>
                           </div>
                           <div className="flex justify-between rounded-lg bg-emerald-500/10 px-2 py-1.5 font-bold">
@@ -573,7 +574,7 @@ export default function ResalePage() {
                               }
                             >
                               {item.netProfit >= 0 ? "+" : ""}
-                              {formatMoney(item.netProfit, item.currency)}{" "}
+                              {formatMoney(item.netProfit, item.currency, privacyMode)}{" "}
                               {item.roiPercent !== null
                                 ? `(${item.roiPercent}%)`
                                 : ""}
@@ -707,6 +708,7 @@ export default function ResalePage() {
 
       <ResaleDetailModal
         item={detailItem}
+        privacyMode={privacyMode}
         onClose={() => setDetailItem(null)}
         onUpdated={(msg) => {
           showToast(msg);

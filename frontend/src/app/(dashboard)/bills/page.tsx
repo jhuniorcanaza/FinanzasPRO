@@ -14,6 +14,7 @@ import {
   EyeOff,
   Flame,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Receipt,
@@ -508,10 +509,18 @@ export default function BillsPage() {
                   {/* Copyable Service Details (NUS, N° Cuenta, Instancia, ID Usuario, Contraseña) */}
                   {item.serviceDetails && item.serviceDetails.length > 0 && (
                     <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5">
+                      {privacyMode && (
+                        <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold text-amber-300">
+                          <Lock className="h-3 w-3 shrink-0" />
+                          Datos de servicio ocultos por Modo Privacidad
+                        </div>
+                      )}
                       {item.serviceDetails.map((d, idx) => {
                         const fieldKey = `${item.id}-${idx}-${d.label}`;
                         const isSecret = Boolean(d.secret);
-                        const isRevealed = Boolean(revealedKeys[fieldKey]);
+                        const isRevealed =
+                          !privacyMode && Boolean(revealedKeys[fieldKey]);
+                        const masked = privacyMode || (isSecret && !isRevealed);
                         return (
                           <div
                             key={fieldKey}
@@ -522,49 +531,51 @@ export default function BillsPage() {
                                 {d.label}:{" "}
                               </span>
                               <span className="font-mono font-semibold text-white">
-                                {isSecret && !isRevealed ? "••••••" : d.value}
+                                {masked ? "••••••" : d.value}
                               </span>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              {isSecret && (
+                            {!privacyMode && (
+                              <div className="flex shrink-0 items-center gap-1">
+                                {isSecret && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedKeys((prev) => ({
+                                        ...prev,
+                                        [fieldKey]: !prev[fieldKey],
+                                      }))
+                                    }
+                                    className="rounded p-1 text-slate-400 hover:text-white"
+                                    title={isRevealed ? "Ocultar" : "Mostrar"}
+                                  >
+                                    {isRevealed ? (
+                                      <EyeOff className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Eye className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setRevealedKeys((prev) => ({
-                                      ...prev,
-                                      [fieldKey]: !prev[fieldKey],
-                                    }))
+                                    handleCopyField(fieldKey, d.value)
                                   }
-                                  className="rounded p-1 text-slate-400 hover:text-white"
-                                  title={isRevealed ? "Ocultar" : "Mostrar"}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
                                 >
-                                  {isRevealed ? (
-                                    <EyeOff className="h-3.5 w-3.5" />
+                                  {copiedKey === fieldKey ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-400" />
+                                      Copiado
+                                    </>
                                   ) : (
-                                    <Eye className="h-3.5 w-3.5" />
+                                    <>
+                                      <Copy className="h-3 w-3" />
+                                      Copiar
+                                    </>
                                   )}
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyField(fieldKey, d.value)
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
-                              >
-                                {copiedKey === fieldKey ? (
-                                  <>
-                                    <Check className="h-3 w-3 text-emerald-400" />
-                                    Copiado
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3 w-3" />
-                                    Copiar
-                                  </>
-                                )}
-                              </button>
-                            </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })}

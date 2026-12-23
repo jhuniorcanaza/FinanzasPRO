@@ -64,7 +64,7 @@ const TRAFFIC_LIGHT = {
 };
 
 export default function GoalsPage() {
-  const { refreshShellStats } = useUserProfile();
+  const { privacyMode, refreshShellStats } = useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [overview, setOverview] = useState<GoalsOverviewResponse | null>(() =>
     getCachedApi<GoalsOverviewResponse>("/goals?currency=BOB"),
@@ -277,23 +277,28 @@ export default function GoalsPage() {
                     Tu límite seguro de gasto personal para hoy:
                   </h2>
                   <p className="text-4xl font-extrabold tracking-tight text-white">
-                    {formatMoney(budget.dailySpendingLimit, currency)}
+                    {formatMoney(budget.dailySpendingLimit, currency, privacyMode)}
                   </p>
                   <p className="text-xs text-slate-300">
                     Gastaste hoy:{" "}
                     <span className="font-semibold text-white">
-                      {formatMoney(budget.spentToday, currency)}
+                      {formatMoney(budget.spentToday, currency, privacyMode)}
                     </span>{" "}
                     ·{" "}
                     {budget.remainingToday >= 0 ? (
                       <span className="font-semibold text-emerald-300">
-                        Te quedan {formatMoney(budget.remainingToday, currency)}{" "}
+                        Te quedan{" "}
+                        {formatMoney(budget.remainingToday, currency, privacyMode)}{" "}
                         para hoy
                       </span>
                     ) : (
                       <span className="font-semibold text-rose-300">
                         Te pasaste por{" "}
-                        {formatMoney(Math.abs(budget.remainingToday), currency)}{" "}
+                        {formatMoney(
+                          Math.abs(budget.remainingToday),
+                          currency,
+                          privacyMode,
+                        )}{" "}
                         hoy
                       </span>
                     )}
@@ -321,7 +326,11 @@ export default function GoalsPage() {
                         Liquidez personal
                       </p>
                       <p className="font-bold text-white">
-                        {formatMoney(budget.personalLiquidity, currency)}
+                        {formatMoney(
+                          budget.personalLiquidity,
+                          currency,
+                          privacyMode,
+                        )}
                       </p>
                     </div>
                     <div className="rounded-xl bg-slate-950/65 p-2.5">
@@ -329,7 +338,12 @@ export default function GoalsPage() {
                         Fijos pendientes mes
                       </p>
                       <p className="font-bold text-amber-300">
-                        -{formatMoney(budget.fixedExpensesRemaining, currency)}
+                        -
+                        {formatMoney(
+                          budget.fixedExpensesRemaining,
+                          currency,
+                          privacyMode,
+                        )}
                       </p>
                     </div>
                     <div className="rounded-xl bg-slate-950/65 p-2.5">
@@ -341,6 +355,7 @@ export default function GoalsPage() {
                         {formatMoney(
                           budget.goalsRequiredRemainingInMonth,
                           currency,
+                          privacyMode,
                         )}
                       </p>
                     </div>
@@ -349,7 +364,12 @@ export default function GoalsPage() {
                         Ahorro diario p/ metas
                       </p>
                       <p className="font-bold text-emerald-300">
-                        {formatMoney(budget.goalsRequiredPerDay, currency)}/día
+                        {formatMoney(
+                          budget.goalsRequiredPerDay,
+                          currency,
+                          privacyMode,
+                        )}
+                        /día
                       </p>
                     </div>
                   </div>
@@ -380,6 +400,7 @@ export default function GoalsPage() {
                       {formatMoney(
                         budget.personalLiquidity + budget.spentToday,
                         currency,
+                        privacyMode,
                       )}
                     </strong>{" "}
                     al iniciar el día.
@@ -388,7 +409,12 @@ export default function GoalsPage() {
                     <strong>2.</strong> Apartamos tus{" "}
                     <strong>servicios y pagos pendientes</strong> (
                     <span className="text-amber-300">
-                      -{formatMoney(budget.fixedExpensesRemaining, currency)}
+                      -
+                      {formatMoney(
+                        budget.fixedExpensesRemaining,
+                        currency,
+                        privacyMode,
+                      )}
                     </span>
                     ) y el ahorro necesario este mes para tus{" "}
                     <strong>objetivos activos</strong> (
@@ -397,11 +423,16 @@ export default function GoalsPage() {
                       {formatMoney(
                         budget.goalsRequiredRemainingInMonth,
                         currency,
+                        privacyMode,
                       )}
                     </span>
                     ) → te quedan{" "}
                     <strong className="text-emerald-300">
-                      {formatMoney(budget.spendableThisMonth, currency)}
+                      {formatMoney(
+                        budget.spendableThisMonth,
+                        currency,
+                        privacyMode,
+                      )}
                     </strong>{" "}
                     libres.
                   </p>
@@ -410,7 +441,12 @@ export default function GoalsPage() {
                     <strong>{budget.daysRemainingInMonth} días</strong> que
                     quedan del mes (incluyendo hoy) ={" "}
                     <strong className="text-white">
-                      {formatMoney(budget.dailySpendingLimit, currency)} / día
+                      {formatMoney(
+                        budget.dailySpendingLimit,
+                        currency,
+                        privacyMode,
+                      )}{" "}
+                      / día
                     </strong>
                     . Semáforo: verde ≤ 75%, ámbar 76–100%, rojo si te pasas.
                   </p>
@@ -442,14 +478,21 @@ export default function GoalsPage() {
                         {sug.categoryName}
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        30 días: {formatMoney(sug.spentLast30Days, currency)}
+                        30 días:{" "}
+                        {formatMoney(sug.spentLast30Days, currency, privacyMode)}
                       </span>
                     </div>
                     <p className="mt-2 text-xs text-slate-300">
                       Reduciendo un <span className="font-bold text-white">20%</span>{" "}
                       ahorras{" "}
                       <span className="font-bold text-emerald-400">
-                        +{formatMoney(sug.potentialMonthlySavings, currency)}/mes
+                        +
+                        {formatMoney(
+                          sug.potentialMonthlySavings,
+                          currency,
+                          privacyMode,
+                        )}
+                        /mes
                       </span>
                       {sug.daysFasterForPrimaryGoal > 0 &&
                       budget?.primaryGoalName
@@ -471,7 +514,7 @@ export default function GoalsPage() {
               {budget && budget.totalSavedInGoals > 0 && (
                 <span className="text-xs font-medium text-emerald-400">
                   Total ahorrado en metas:{" "}
-                  {formatMoney(budget.totalSavedInGoals, currency)}
+                  {formatMoney(budget.totalSavedInGoals, currency, privacyMode)}
                 </span>
               )}
             </div>
@@ -552,8 +595,12 @@ export default function GoalsPage() {
                               )}
                               {!isCompleted &&
                                 (goal.isOverdue
-                                  ? " · Fecha alcanzada"
-                                  : ` · Faltan ${goal.daysRemaining} días`)}
+                                  ? " · Fecha vencida"
+                                  : goal.daysRemaining === 0
+                                    ? " · Vence hoy"
+                                    : goal.daysRemaining === 1
+                                      ? " · Falta 1 día"
+                                      : ` · Faltan ${goal.daysRemaining} días`)}
                             </p>
                           </div>
                         </div>
@@ -583,8 +630,12 @@ export default function GoalsPage() {
                         <div className="flex items-baseline justify-between text-xs">
                           <span className="font-bold text-white">
                             {isPurchased
-                              ? `Comprada por ${formatMoney(goal.spentAmount ?? goal.targetAmount, goal.currency)}`
-                              : formatMoney(goal.currentAmount, goal.currency)}
+                              ? `Comprada por ${formatMoney(goal.spentAmount ?? goal.targetAmount, goal.currency, privacyMode)}`
+                              : formatMoney(
+                                  goal.currentAmount,
+                                  goal.currency,
+                                  privacyMode,
+                                )}
                           </span>
                           <span className="text-slate-400">
                             {isPurchased && goal.purchasedAt
@@ -596,7 +647,7 @@ export default function GoalsPage() {
                                     year: "numeric",
                                   },
                                 )
-                              : `de ${formatMoney(goal.targetAmount, goal.currency)}`}
+                              : `de ${formatMoney(goal.targetAmount, goal.currency, privacyMode)}`}
                           </span>
                         </div>
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
@@ -614,7 +665,11 @@ export default function GoalsPage() {
                           <p className="text-[11px] text-slate-400">
                             Te faltan{" "}
                             <span className="font-semibold text-slate-200">
-                              {formatMoney(goal.remainingAmount, goal.currency)}
+                              {formatMoney(
+                                goal.remainingAmount,
+                                goal.currency,
+                                privacyMode,
+                              )}
                             </span>
                           </p>
                         )}
@@ -628,7 +683,11 @@ export default function GoalsPage() {
                               Ahorrar / día
                             </p>
                             <p className="font-bold text-white tabular-nums sm:mt-0.5">
-                              {formatMoney(goal.requiredPerDay, goal.currency)}
+                              {formatMoney(
+                                goal.requiredPerDay,
+                                goal.currency,
+                                privacyMode,
+                              )}
                             </p>
                           </div>
                           <div className="flex items-center justify-between sm:block">
@@ -636,7 +695,11 @@ export default function GoalsPage() {
                               Ahorrar / sem
                             </p>
                             <p className="font-bold text-white tabular-nums sm:mt-0.5">
-                              {formatMoney(goal.requiredPerWeek, goal.currency)}
+                              {formatMoney(
+                                goal.requiredPerWeek,
+                                goal.currency,
+                                privacyMode,
+                              )}
                             </p>
                           </div>
                           <div className="flex items-center justify-between sm:block">
@@ -647,6 +710,7 @@ export default function GoalsPage() {
                               {formatMoney(
                                 goal.requiredPerMonth,
                                 goal.currency,
+                                privacyMode,
                               )}
                             </p>
                           </div>
@@ -658,7 +722,7 @@ export default function GoalsPage() {
                         <div className="mt-4 flex flex-col gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
                           <span className="text-rose-200">
                             {goal.currentAmount > 0
-                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency)} apartados. Retíralos antes si deseas recuperarlos. ¿Borrar?`
+                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} apartados. Retíralos antes si deseas recuperarlos. ¿Borrar?`
                               : "¿Eliminar este objetivo?"}
                           </span>
                           <div className="flex shrink-0 gap-1.5">
@@ -796,7 +860,11 @@ export default function GoalsPage() {
                 <p className="mt-0.5 text-xs text-slate-400">
                   Tienes{" "}
                   <strong className="text-amber-300">
-                    {formatMoney(budget?.fixedExpensesRemaining ?? 0, currency)}
+                    {formatMoney(
+                      budget?.fixedExpensesRemaining ?? 0,
+                      currency,
+                      privacyMode,
+                    )}
                   </strong>{" "}
                   pendientes en servicios activos (fijos y variables como Luz,
                   Agua, Gas e Internet), descontados automáticamente de tu

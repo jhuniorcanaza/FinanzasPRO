@@ -364,7 +364,7 @@ export default function DashboardPage() {
       />
 
       {/* Charts */}
-      <ExpenseChartsPanel analytics={analytics} />
+      <ExpenseChartsPanel analytics={analytics} privacyMode={privacyMode} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Accounts snapshot */}
@@ -512,7 +512,7 @@ export default function DashboardPage() {
                             setViewingReceipt({
                               path: tx.receiptUrl!,
                               title: tx.description,
-                              subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency)} · ${formatDateTime(tx.date)}`,
+                              subtitle: `${tx.account.name} · ${formatMoney(tx.amount, tx.currency, privacyMode)} · ${formatDateTime(tx.date)}`,
                             })
                           }
                           className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-1.5 text-emerald-400 transition hover:bg-emerald-500/20"
@@ -533,7 +533,7 @@ export default function DashboardPage() {
                         }`}
                       >
                         {isTransfer ? "" : isIncome ? "+" : "-"}
-                        {formatMoney(tx.amount, tx.currency)}
+                        {formatMoney(tx.amount, tx.currency, privacyMode)}
                       </span>
                     </div>
                   </div>

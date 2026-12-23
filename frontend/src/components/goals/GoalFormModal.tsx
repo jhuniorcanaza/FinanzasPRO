@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Info, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, toLocalDateInput } from "@/lib/format";
 import type { AccountItem, Currency, GoalItem } from "@/types/finance";
 import { GOAL_ICONS, GoalIcon } from "./GoalIcon";
 
@@ -36,7 +36,16 @@ const COLORS = [
 function defaultDateInMonths(months: number): string {
   const d = new Date();
   d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
+  return toLocalDateInput(d.toISOString());
+}
+
+function diffLocalCalendarDays(yyyyMmDd: string): number {
+  const parts = yyyyMmDd.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 1;
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  return Math.round((targetUtc - todayUtc) / 86_400_000);
 }
 
 export function GoalFormModal({
@@ -78,7 +87,7 @@ export function GoalFormModal({
       setDeductFromAccount(false);
       setAccountId("");
       setCurrency(goalToEdit.currency);
-      setTargetDate(new Date(goalToEdit.targetDate).toISOString().slice(0, 10));
+      setTargetDate(toLocalDateInput(goalToEdit.targetDate));
       setPriority(goalToEdit.priority);
       setColor(goalToEdit.color);
       setIcon(goalToEdit.icon);
@@ -115,15 +124,8 @@ export function GoalFormModal({
     (Number.isFinite(numTarget) ? numTarget : 0) -
       (Number.isFinite(numCurrent) ? numCurrent : 0),
   );
-  const today = new Date();
-  const chosenDate = targetDate ? new Date(`${targetDate}T23:59:59`) : null;
-  const daysLeft = chosenDate
-    ? Math.max(
-        1,
-        Math.ceil(
-          (chosenDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
-        ),
-      )
+  const daysLeft = targetDate
+    ? Math.max(1, diffLocalCalendarDays(targetDate))
     : 1;
   const perDay = remaining / daysLeft;
   const perWeek = Math.min(remaining, perDay * 7);

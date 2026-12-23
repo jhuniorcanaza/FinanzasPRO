@@ -60,7 +60,7 @@ export class GoalsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateGoalDto,
   ) {
-    return this.goalsService.createGoal(user.id, dto);
+    return this.goalsService.createGoal(user.id, dto, user.timezone);
   }
 
   @Patch(':id')
@@ -70,7 +70,7 @@ export class GoalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateGoalDto,
   ) {
-    return this.goalsService.updateGoal(user.id, id, dto);
+    return this.goalsService.updateGoal(user.id, id, dto, user.timezone);
   }
 
   @Post(':id/contribute')
@@ -80,7 +80,7 @@ export class GoalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: ContributeGoalDto,
   ) {
-    return this.goalsService.contribute(user.id, id, dto);
+    return this.goalsService.contribute(user.id, id, dto, user.timezone);
   }
 
   @Post(':id/withdraw')
@@ -90,7 +90,7 @@ export class GoalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: WithdrawGoalDto,
   ) {
-    return this.goalsService.withdraw(user.id, id, dto);
+    return this.goalsService.withdraw(user.id, id, dto, user.timezone);
   }
 
   @Post(':id/spend')
@@ -103,7 +103,7 @@ export class GoalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: SpendGoalDto,
   ) {
-    return this.goalsService.spend(user.id, id, dto);
+    return this.goalsService.spend(user.id, id, dto, user.timezone);
   }
 
   @Delete(':id')

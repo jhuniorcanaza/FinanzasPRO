@@ -8,13 +8,41 @@ export function formatMoney(
   if (hidden) {
     return currency === "USD" ? "$ ••••• USD" : "••••• Bs";
   }
-  const safe = Number.isFinite(amount) ? amount : 0;
+  const safe =
+    !Number.isFinite(amount) || Math.abs(amount) < 0.005 ? 0 : amount;
   const formatted = new Intl.NumberFormat("es-BO", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(safe);
 
   return currency === "USD" ? `$ ${formatted} USD` : `${formatted} Bs`;
+}
+
+/**
+ * Masks monetary amounts embedded inside server-generated text strings
+ * (e.g. automatic alert subtitles like "Vencido hace 5 días · ~478 Bs")
+ * when Privacy Mode is enabled.
+ */
+export function maskMoneyInText(text: string, hidden = false): string {
+  if (!hidden || !text) return text;
+  return text.replace(
+    /~?\d+(?:[.,]\d+)?(?:\s+de\s+\d+(?:[.,]\d+)?)?\s*(?:Bs|USD|BOB)(?:\/mes)?/gi,
+    "•••••",
+  );
+}
+
+/**
+ * Converts an ISO timestamp into a YYYY-MM-DD value in the user's local
+ * timezone (never UTC), preventing off-by-one date shifts in <input type="date">.
+ */
+export function toLocalDateInput(iso?: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export function formatDateTime(iso: string): string {

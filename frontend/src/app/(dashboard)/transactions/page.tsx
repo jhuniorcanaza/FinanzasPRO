@@ -1041,7 +1041,10 @@ export default function TransactionsPage() {
         transactionToEdit={editingTx}
         accounts={accountsRes?.accounts ?? []}
         categories={categories}
-        onClose={() => setTxModalOpen(false)}
+        onClose={() => {
+          setTxModalOpen(false);
+          setEditingTx(null);
+        }}
         onSaved={(msg) => {
           showToast(msg);
           loadAll();

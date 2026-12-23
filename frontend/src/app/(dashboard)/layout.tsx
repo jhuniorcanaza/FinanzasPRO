@@ -426,7 +426,7 @@ export default function DashboardLayout({
     title: group.title,
     items: group.items.filter((item) => {
       if (item.adminOnly && profile?.role !== "ADMIN") return false;
-      if (item.freeOnly && profile?.plan === "PRO") return false;
+      if (item.freeOnly && (!profile || profile.plan === "PRO")) return false;
       if (item.requiresResale && profile && !profile.resaleModuleEnabled)
         return false;
       return true;

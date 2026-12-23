@@ -180,14 +180,14 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3.5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-3.5">
           <UserAvatar
             avatarUrl={profile?.avatarUrl}
             name={firstName}
             size="lg"
           />
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold text-white">Hola, {firstName}</h1>
             <p className="text-sm text-slate-400">
               Panel General: salud financiera, cuentas, servicios, metas, deudas
@@ -196,13 +196,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
           {hasAccounts ? (
             <>
               <button
                 type="button"
                 onClick={() => setReportsOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white sm:text-sm"
               >
                 <FileBarChart2 className="h-4 w-4 shrink-0 text-emerald-400" />
                 Reportes
@@ -211,7 +211,7 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setTransferOpen(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-sky-500/60 hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-sky-500/60 hover:text-white sm:text-sm"
                 >
                   <ArrowLeftRight className="h-4 w-4 shrink-0 text-sky-400" />
                   Traspaso
@@ -223,7 +223,7 @@ export default function DashboardPage() {
                   setTxModalType("INCOME");
                   setTxModalOpen(true);
                 }}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 sm:text-sm"
               >
                 <Plus className="h-4 w-4 shrink-0" />
                 Ingreso
@@ -234,7 +234,7 @@ export default function DashboardPage() {
                   setTxModalType("EXPENSE");
                   setTxModalOpen(true);
                 }}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-500 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-400 sm:text-sm"
               >
                 <Plus className="h-4 w-4 shrink-0" />
                 Gasto

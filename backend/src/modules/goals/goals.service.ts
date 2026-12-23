@@ -463,6 +463,32 @@ export class GoalsService implements OnApplicationBootstrap {
       { name: string; color: string; icon: string; total30d: number; count: number }
     >();
 
+    const nonDiscretionaryNames = new Set([
+      'servicios',
+      'servicio',
+      'servicios básicos',
+      'servicios basicos',
+      'alquiler',
+      'renta',
+      'hipoteca',
+      'vivienda',
+      'impuestos',
+      'educación',
+      'educacion',
+      'salud',
+      'seguro',
+      'seguros',
+    ]);
+    const recurringCategoryIds = new Set(
+      recurringExpenses
+        .filter((r) => r.isActive && r.categoryId)
+        .map((r) => r.categoryId!),
+    );
+    const recurringNamesLower = recurringExpenses
+      .filter((r) => r.isActive)
+      .map((r) => r.name.trim().toLowerCase())
+      .filter((n) => n.length >= 3);
+
     for (const tx of recentPersonalExpenses) {
       const amt = toNumber(tx.amount);
       if (tx.date >= startOfToday && tx.date <= endOfToday) {
@@ -471,6 +497,22 @@ export class GoalsService implements OnApplicationBootstrap {
       if (tx.date >= startOfMonth) {
         spentThisMonth += amt;
       }
+
+      // Skip fixed utility/essential categories & recurring bill payments from
+      // "cut 20%" saving suggestions so Finly only suggests trimming discretionary spending.
+      const catNameLower = (tx.category?.name ?? '').trim().toLowerCase();
+      const descLower = (tx.description ?? '').trim().toLowerCase();
+      const isFixedBillPayment =
+        (tx.category?.id && recurringCategoryIds.has(tx.category.id)) ||
+        nonDiscretionaryNames.has(catNameLower) ||
+        recurringNamesLower.some(
+          (bName) =>
+            descLower === bName ||
+            descLower.startsWith(`pago ${bName}`) ||
+            descLower.includes(bName),
+        );
+      if (isFixedBillPayment) continue;
+
       const key = tx.category?.id ?? 'uncategorized';
       const entry = catTotals.get(key) ?? {
         name: tx.category?.name ?? 'Sin categoría',

@@ -190,17 +190,26 @@ export function ExpenseChartsPanel({
               {activeAccountsWithFlow.map((acc) => (
                 <div
                   key={acc.accountId}
-                  className="flex items-center justify-between rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-3 py-2 text-xs"
                 >
                   <span className="flex items-center gap-1.5 font-medium text-white">
                     <span
-                      className="h-2 w-2 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full"
                       style={{ backgroundColor: acc.color }}
                     />
                     {acc.name}
                   </span>
-                  <span className="text-rose-400">
-                    -{formatMoney(acc.expense, currency, privacyMode)}
+                  <span className="flex items-center gap-2 font-semibold tabular-nums">
+                    {acc.income > 0 && (
+                      <span className="text-emerald-400">
+                        +{formatMoney(acc.income, currency, privacyMode)}
+                      </span>
+                    )}
+                    {acc.expense > 0 && (
+                      <span className="text-rose-400">
+                        -{formatMoney(acc.expense, currency, privacyMode)}
+                      </span>
+                    )}
                   </span>
                 </div>
               ))}

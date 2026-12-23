@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, getBrowserTimeZone } from "@/lib/api";
+import { formatFriendlyTimeZone } from "@/lib/format";
 import { deleteAvatarPhotoByUrl, uploadAvatarPhoto } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/client";
 import type { Currency, UserProfile } from "@/types/finance";
@@ -360,7 +361,7 @@ export function ProfileSettingsModal({
               <input
                 type="text"
                 disabled
-                value={getBrowserTimeZone()}
+                value={formatFriendlyTimeZone(getBrowserTimeZone())}
                 className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-400"
               />
             </div>

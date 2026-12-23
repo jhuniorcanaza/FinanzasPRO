@@ -50,8 +50,15 @@ function toLocalDateTimeInput(iso?: string): string {
   return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
 }
 
-export function TransactionFormModal({
-  open,
+export function TransactionFormModal(props: TransactionFormModalProps) {
+  if (!props.open) return null;
+  const instanceKey = props.transactionToEdit
+    ? `edit-${props.transactionToEdit.id}`
+    : `new-${props.initialType ?? "EXPENSE"}-${props.initialCategoryId ?? ""}`;
+  return <TransactionFormModalInner key={instanceKey} {...props} />;
+}
+
+function TransactionFormModalInner({
   initialType = "EXPENSE",
   initialCategoryId = null,
   transactionToEdit = null,
@@ -68,16 +75,45 @@ export function TransactionFormModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [type, setType] = useState<"INCOME" | "EXPENSE">(initialType);
-  const [amount, setAmount] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const [categoryId, setCategoryId] = useState<string>("");
-  const [description, setDescription] = useState("");
-  const [notes, setNotes] = useState("");
-  const [dateValue, setDateValue] = useState("");
+  const [type, setType] = useState<"INCOME" | "EXPENSE">(() =>
+    transactionToEdit
+      ? transactionToEdit.type === "INCOME"
+        ? "INCOME"
+        : "EXPENSE"
+      : initialType,
+  );
+  const [amount, setAmount] = useState(() =>
+    transactionToEdit ? String(transactionToEdit.amount) : "",
+  );
+  const [accountId, setAccountId] = useState(() =>
+    transactionToEdit
+      ? transactionToEdit.accountId ||
+        transactionToEdit.account?.id ||
+        activeAccounts[0]?.id ||
+        ""
+      : activeAccounts[0]?.id || "",
+  );
+  const [categoryId, setCategoryId] = useState<string>(() =>
+    transactionToEdit
+      ? transactionToEdit.categoryId ?? transactionToEdit.category?.id ?? ""
+      : initialCategoryId ?? "",
+  );
+  const [description, setDescription] = useState(() =>
+    transactionToEdit ? transactionToEdit.description ?? "" : "",
+  );
+  const [notes, setNotes] = useState(() =>
+    transactionToEdit ? transactionToEdit.notes ?? "" : "",
+  );
+  const [dateValue, setDateValue] = useState(() =>
+    transactionToEdit
+      ? toLocalDateTimeInput(transactionToEdit.date)
+      : toLocalDateTimeInput(),
+  );
 
   // Receipt / QR / PDF attachments state (supports Image, PDF, or both — up to 3 files)
-  const [receiptPaths, setReceiptPaths] = useState<string[]>([]);
+  const [receiptPaths, setReceiptPaths] = useState<string[]>(() =>
+    transactionToEdit ? parseReceiptPaths(transactionToEdit.receiptUrl) : [],
+  );
   const [receiptPreviews, setReceiptPreviews] = useState<
     Record<string, string>
   >({});
@@ -86,43 +122,32 @@ export function TransactionFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Load signed previews for existing image attachments without ever resetting form fields
   useEffect(() => {
-    if (!open) return;
-    setError(null);
-    if (transactionToEdit) {
-      setType(transactionToEdit.type === "INCOME" ? "INCOME" : "EXPENSE");
-      setAmount(String(transactionToEdit.amount));
-      setAccountId(transactionToEdit.accountId);
-      setCategoryId(
-        transactionToEdit.categoryId ?? transactionToEdit.category?.id ?? "",
-      );
-      setDescription(transactionToEdit.description);
-      setNotes(transactionToEdit.notes ?? "");
-      setDateValue(toLocalDateTimeInput(transactionToEdit.date));
-      const existingList = parseReceiptPaths(transactionToEdit.receiptUrl);
-      setReceiptPaths(existingList);
-      setReceiptPreviews({});
-      for (const p of existingList) {
-        if (!isPdfReceiptPath(p)) {
-          getReceiptSignedUrl(p).then((signed) => {
-            if (signed) {
-              setReceiptPreviews((prev) => ({ ...prev, [p]: signed }));
-            }
-          });
-        }
+    let active = true;
+    const initialPaths = transactionToEdit
+      ? parseReceiptPaths(transactionToEdit.receiptUrl)
+      : [];
+    for (const p of initialPaths) {
+      if (!isPdfReceiptPath(p)) {
+        getReceiptSignedUrl(p).then((signed) => {
+          if (active && signed) {
+            setReceiptPreviews((prev) => ({ ...prev, [p]: signed }));
+          }
+        });
       }
-    } else {
-      setType(initialType);
-      setAmount("");
-      setAccountId(activeAccounts[0]?.id ?? "");
-      setCategoryId(initialCategoryId ?? "");
-      setDescription("");
-      setNotes("");
-      setDateValue(toLocalDateTimeInput());
-      setReceiptPaths([]);
-      setReceiptPreviews({});
     }
-  }, [open, transactionToEdit, initialType, initialCategoryId, activeAccounts]);
+    return () => {
+      active = false;
+    };
+  }, [transactionToEdit]);
+
+  // If accounts finished loading slightly after mount when creating a new movement, select first active
+  useEffect(() => {
+    if (!accountId && activeAccounts.length > 0) {
+      setAccountId(activeAccounts[0].id);
+    }
+  }, [accountId, activeAccounts]);
 
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.type === type),
@@ -203,8 +228,6 @@ export function TransactionFormModal({
     selectedAccount!.type !== "CREDIT_CARD" &&
     hasValidAmount &&
     numericAmount > availableBalanceForValidation;
-
-  if (!open) return null;
 
   async function handleReceiptFileChange(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);

@@ -14,15 +14,16 @@ const ALL_UNLOCKED_FEATURES = [
 ];
 
 export default function UpgradePage() {
-  const { profile } = useUserProfile();
+  const { profile, loading } = useUserProfile();
   const isPro = profile?.plan === "PRO";
   const whatsappPhone = (
     process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "59157783514"
   ).replace(/\D/g, "");
 
-  const whatsappMessage = encodeURIComponent(
-    `Hola, uso Finly (${profile?.email || ""}) y quiero consultar sobre soporte o el Plan PRO.`,
-  );
+  const whatsappText = profile?.email
+    ? `Hola, uso Finly (${profile.email}) y quiero consultar sobre soporte o el Plan PRO.`
+    : "Hola, uso Finly y quiero consultar sobre soporte o el Plan PRO.";
+  const whatsappMessage = encodeURIComponent(whatsappText);
   const whatsappUrl = whatsappPhone
     ? `https://wa.me/${whatsappPhone}?text=${whatsappMessage}`
     : `https://wa.me/?text=${whatsappMessage}`;
@@ -41,9 +42,13 @@ export default function UpgradePage() {
         <p className="mt-2 max-w-2xl text-sm text-slate-300">
           Disfruta de todos los módulos sin restricciones mientras crecemos la
           comunidad. Tu plan actual:{" "}
-          <span className="font-bold text-amber-300">
-            {isPro ? "PRO (Pionero)" : "FREE (Acceso Total Lanzamiento)"}
-          </span>
+          {loading && !profile ? (
+            <span className="inline-block h-4 w-36 animate-pulse rounded bg-slate-700/70 align-middle" />
+          ) : (
+            <span className="font-bold text-amber-300">
+              {isPro ? "PRO (Pionero)" : "FREE (Acceso Total Lanzamiento)"}
+            </span>
+          )}
           .
         </p>
 
@@ -57,20 +62,26 @@ export default function UpgradePage() {
         </ul>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Contactar soporte por WhatsApp
-          </a>
-          {!isPro && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-amber-300">
-              <Crown className="h-4 w-4" />
-              Los primeros usuarios tendrán descuento vitalicio en Plan PRO
-            </span>
+          {loading && !profile ? (
+            <span className="inline-flex h-10 w-60 animate-pulse rounded-xl bg-slate-800/80" />
+          ) : (
+            <>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Contactar soporte por WhatsApp
+              </a>
+              {!isPro && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-amber-300">
+                  <Crown className="h-4 w-4" />
+                  Los primeros usuarios tendrán descuento vitalicio en Plan PRO
+                </span>
+              )}
+            </>
           )}
         </div>
       </div>

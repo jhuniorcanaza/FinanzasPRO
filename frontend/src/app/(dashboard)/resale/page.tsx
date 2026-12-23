@@ -232,10 +232,10 @@ export default function ResalePage() {
                 setError("No se pudo generar el archivo Excel.");
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
             title="Descargar inventario en Excel (.xlsx)"
           >
-            <Download className="h-4 w-4 text-emerald-400" />
+            <Download className="h-4 w-4 shrink-0 text-emerald-400" />
             Excel
           </button>
 
@@ -265,9 +265,9 @@ export default function ResalePage() {
               setEditingItem(null);
               setBuyOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             Registrar compra
           </button>
         </div>
@@ -395,13 +395,13 @@ export default function ResalePage() {
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar producto, proveedor, comprador..."
+            placeholder="Buscar producto, origen o cliente..."
             className="w-full rounded-lg border border-slate-800 bg-[#121826] py-2 pr-3 pl-9 text-xs text-white outline-none focus:border-emerald-500"
           />
         </div>
@@ -609,14 +609,14 @@ export default function ResalePage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-4 flex flex-wrap items-center gap-1.5 pt-1">
+                    <div className="mt-4 flex items-center gap-1 pt-1">
                       {!isSold && (
                         <button
                           type="button"
                           onClick={() => setSellItem(item)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
                         >
-                          <BadgeDollarSign className="h-3.5 w-3.5" />
+                          <BadgeDollarSign className="h-3.5 w-3.5 shrink-0" />
                           {isMultiUnit && hasPartialSales
                             ? `Vender (${item.remainingQuantity})`
                             : "Vender"}
@@ -626,42 +626,44 @@ export default function ResalePage() {
                       <button
                         type="button"
                         onClick={() => setExtraCostItem(item)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-slate-700"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-800 px-2 py-1.5 text-xs font-medium text-amber-300 hover:bg-slate-700"
                         title="Sumar pasaje, cargador o vincular gasto"
                       >
-                        <PlusCircle className="h-3.5 w-3.5" />
+                        <PlusCircle className="h-3.5 w-3.5 shrink-0" />
                         Costo
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setDetailItem(item)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                       >
-                        <Eye className="h-3.5 w-3.5" />
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
                         Ficha
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingItem(item);
-                          setBuyOpen(true);
-                        }}
-                        className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                        title="Editar"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItem(item);
+                            setBuyOpen(true);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                          title="Editar"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(item.id)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                        title="Eliminar equipo"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                          title="Eliminar equipo"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

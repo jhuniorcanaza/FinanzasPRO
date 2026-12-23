@@ -20,6 +20,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
+import { TransferModal } from "@/components/accounts/TransferModal";
 import { CategoriesModal } from "@/components/transactions/CategoriesModal";
 import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCard";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
@@ -61,13 +62,12 @@ const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
 ];
 
 const SCOPE_OPTIONS: Array<{
-  value: "ALL" | "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT";
+  value: "ALL" | "PERSONAL" | "RESALE" | "ADJUSTMENT";
   label: string;
 }> = [
   { value: "ALL", label: "Todos" },
   { value: "PERSONAL", label: "Personal" },
   { value: "RESALE", label: "Inventario" },
-  { value: "TRANSFER", label: "Traspasos" },
   { value: "ADJUSTMENT", label: "Ajustes" },
 ];
 
@@ -78,11 +78,12 @@ export default function TransactionsPage() {
   const [customStart, setCustomStart] = useState(defaultRange.start);
   const [customEnd, setCustomEnd] = useState(defaultRange.end);
   const [scope, setScope] = useState<
-    "ALL" | "PERSONAL" | "RESALE" | "TRANSFER" | "ADJUSTMENT"
+    "ALL" | "PERSONAL" | "RESALE" | "ADJUSTMENT"
   >("ALL");
   const [accountFilter, setAccountFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [transferOpen, setTransferOpen] = useState(false);
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [search, setSearch] = useState("");
   const [exportingExcel, setExportingExcel] = useState(false);
@@ -401,13 +402,13 @@ export default function TransactionsPage() {
                 setExportingExcel(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:text-white disabled:opacity-40"
             title="Descargar reporte en Excel (.xlsx)"
           >
             {exportingExcel ? (
-              <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-400" />
             ) : (
-              <Download className="h-4 w-4 text-emerald-400" />
+              <Download className="h-4 w-4 shrink-0 text-emerald-400" />
             )}
             Excel
           </button>
@@ -415,19 +416,30 @@ export default function TransactionsPage() {
           <button
             type="button"
             onClick={() => setCategoriesModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
           >
-            <Tags className="h-4 w-4 text-amber-400" />
+            <Tags className="h-4 w-4 shrink-0 text-amber-400" />
             Categorías
           </button>
+
+          {activeAccounts.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setTransferOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-slate-200 transition hover:border-sky-500/60 hover:text-white"
+            >
+              <ArrowLeftRight className="h-4 w-4 shrink-0 text-sky-400" />
+              Traspaso
+            </button>
+          )}
 
           <button
             type="button"
             disabled={activeAccounts.length === 0}
             onClick={() => openQuickModal("INCOME")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             Ingreso
           </button>
 
@@ -435,9 +447,9 @@ export default function TransactionsPage() {
             type="button"
             disabled={activeAccounts.length === 0}
             onClick={() => openQuickModal("EXPENSE")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400 disabled:opacity-45"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             Gasto
           </button>
         </div>
@@ -609,9 +621,13 @@ export default function TransactionsPage() {
             <span>Ingresos del período</span>
             <TrendingUp className="h-4 w-4 text-emerald-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-emerald-400">
-            +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
-          </p>
+          {loading && !analytics ? (
+            <div className="mt-2 h-8 w-32 animate-pulse rounded-lg bg-slate-800/80" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-emerald-400">
+              +{formatMoney(analytics?.totals.income ?? 0, currency, privacyMode)}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
@@ -619,9 +635,13 @@ export default function TransactionsPage() {
             <span>Gastos personales</span>
             <TrendingDown className="h-4 w-4 text-rose-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-rose-400">
-            -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
-          </p>
+          {loading && !analytics ? (
+            <div className="mt-2 h-8 w-32 animate-pulse rounded-lg bg-slate-800/80" />
+          ) : (
+            <p className="mt-2 text-2xl font-bold text-rose-400">
+              -{formatMoney(analytics?.totals.expense ?? 0, currency, privacyMode)}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
@@ -629,20 +649,26 @@ export default function TransactionsPage() {
             <span>Balance neto</span>
             <Wallet className="h-4 w-4 text-sky-400" />
           </div>
-          <p
-            className={`mt-2 text-2xl font-bold ${
-              (analytics?.totals.net ?? 0) >= 0
-                ? "text-white"
-                : "text-rose-400"
-            }`}
-          >
-            {(analytics?.totals.net ?? 0) >= 0 ? "+" : ""}
-            {formatMoney(analytics?.totals.net ?? 0, currency, privacyMode)}
-          </p>
-          {(analytics?.totals.income ?? 0) > 0 && (
-            <p className="mt-1 text-xs text-slate-400">
-              Tasa de ahorro: {analytics?.totals.savingsRate}%
-            </p>
+          {loading && !analytics ? (
+            <div className="mt-2 h-8 w-32 animate-pulse rounded-lg bg-slate-800/80" />
+          ) : (
+            <>
+              <p
+                className={`mt-2 text-2xl font-bold ${
+                  (analytics?.totals.net ?? 0) >= 0
+                    ? "text-white"
+                    : "text-rose-400"
+                }`}
+              >
+                {(analytics?.totals.net ?? 0) >= 0 ? "+" : ""}
+                {formatMoney(analytics?.totals.net ?? 0, currency, privacyMode)}
+              </p>
+              {(analytics?.totals.income ?? 0) > 0 && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Tasa de ahorro: {analytics?.totals.savingsRate}%
+                </p>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -664,13 +690,21 @@ export default function TransactionsPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-slate-500">
+              Origen:
+            </span>
             {SCOPE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => setScope(opt.value)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                onClick={() => {
+                  setScope(opt.value);
+                  if (opt.value !== "ALL" && typeFilter === "TRANSFER") {
+                    setTypeFilter("");
+                  }
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition ${
                   scope === opt.value
                     ? "bg-slate-700 text-white"
                     : "bg-slate-950 text-slate-400 hover:text-white"
@@ -711,7 +745,12 @@ export default function TransactionsPage() {
               <button
                 key={tab.value || "ALL"}
                 type="button"
-                onClick={() => setTypeFilter(tab.value)}
+                onClick={() => {
+                  setTypeFilter(tab.value);
+                  if (tab.value === "TRANSFER" && scope !== "ALL") {
+                    setScope("ALL");
+                  }
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   active
                     ? tab.activeClass
@@ -1002,6 +1041,17 @@ export default function TransactionsPage() {
         categories={categories}
         onClose={() => setTxModalOpen(false)}
         onSaved={(msg) => {
+          showToast(msg);
+          loadAll();
+          refreshShellStats();
+        }}
+      />
+
+      <TransferModal
+        open={transferOpen}
+        accounts={accountsRes?.accounts ?? []}
+        onClose={() => setTransferOpen(false)}
+        onSuccess={(msg) => {
           showToast(msg);
           loadAll();
           refreshShellStats();

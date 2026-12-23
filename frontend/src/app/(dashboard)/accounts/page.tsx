@@ -198,9 +198,9 @@ export default function AccountsPage() {
                 ? "Crea al menos 2 cuentas activas para hacer traspasos"
                 : "Hacer traspaso entre cuentas"
             }
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-emerald-500/60 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-emerald-500/60 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
+            <ArrowLeftRight className="h-4 w-4 shrink-0 text-emerald-400" />
             Hacer traspaso
           </button>
 
@@ -210,9 +210,9 @@ export default function AccountsPage() {
               setEditingAccount(null);
               setFormOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             Nueva cuenta
           </button>
         </div>

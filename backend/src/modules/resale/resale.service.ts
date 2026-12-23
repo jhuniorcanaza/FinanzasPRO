@@ -54,7 +54,7 @@ type FullResaleItem = Prisma.ResaleItemGetPayload<{
   include: typeof RESALE_ITEM_INCLUDE;
 }>;
 
-const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+const TX_OPTIONS = { maxWait: 15_000, timeout: 35_000 };
 
 @Injectable()
 export class ResaleService {
@@ -677,6 +677,9 @@ export class ResaleService {
         ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.notes !== undefined
           ? { notes: dto.notes ? dto.notes.trim() : null }
+          : {}),
+        ...(dto.purchaseDate !== undefined
+          ? { purchaseDate: new Date(dto.purchaseDate) }
           : {}),
       },
       include: RESALE_ITEM_INCLUDE,

@@ -248,9 +248,9 @@ export default function RemindersPage() {
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4 shrink-0" />
           Nuevo recordatorio
         </button>
       </div>
@@ -628,11 +628,11 @@ export default function RemindersPage() {
               </button>
             </div>
 
-            <div className="mb-4 flex flex-wrap gap-1.5">
+            <div className="mb-4 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
               {[
-                { label: "Gastos del día (Diario)", t: "Anotar mis gastos del día", r: "DAILY" as ReminderRepeat },
-                { label: "Pagar Internet (Mensual)", t: "Pagar factura de Internet", r: "MONTHLY" as ReminderRepeat },
-                { label: "Cobrar venta pendiente", t: "Cobrar saldo pendiente de cliente", r: "ONCE" as ReminderRepeat },
+                { label: "Gastos diarios", t: "Anotar mis gastos del día", r: "DAILY" as ReminderRepeat },
+                { label: "Pagar Internet", t: "Pagar factura de Internet", r: "MONTHLY" as ReminderRepeat },
+                { label: "Cobrar venta", t: "Cobrar saldo pendiente de cliente", r: "ONCE" as ReminderRepeat },
               ].map((p) => (
                 <button
                   key={p.label}
@@ -641,7 +641,7 @@ export default function RemindersPage() {
                     setTitle(p.t);
                     setRepeat(p.r);
                   }}
-                  className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-emerald-500/60"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-center text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/60 hover:text-white"
                 >
                   {p.label}
                 </button>
@@ -676,6 +676,11 @@ export default function RemindersPage() {
                     onChange={(e) => setRemindAt(e.target.value)}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
                   />
+                  {remindAt && (
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Programado: {formatDateTime(new Date(remindAt).toISOString())}
+                    </p>
+                  )}
                 </div>
 
                 <div>

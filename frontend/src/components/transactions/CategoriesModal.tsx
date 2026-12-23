@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Pencil, Plus, Target, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Target, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import type { CategoryItem, CategoryType, Currency } from "@/types/finance";
@@ -23,6 +23,7 @@ const COLORS = [
   "#10b981",
   "#ec4899",
   "#8b5cf6",
+  "#0ea5e9",
   "#14b8a6",
   "#f97316",
   "#64748b",
@@ -276,10 +277,14 @@ export function CategoriesModal({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 sm:w-auto sm:py-2"
+              className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 sm:w-auto sm:py-2"
             >
-              <Plus className="h-3.5 w-3.5" />
-              {editingId ? "Guardar" : "Agregar"}
+              {editingId ? (
+                <Check className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+              )}
+              {editingId ? "Guardar cambios" : "Agregar"}
             </button>
           </div>
 
@@ -329,19 +334,37 @@ export function CategoriesModal({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {COLORS.map((hex) => (
-              <button
-                key={hex}
-                type="button"
-                onClick={() => setColor(hex)}
-                className={`h-5 w-5 rounded-full border-2 ${
-                  color === hex ? "scale-110 border-white" : "border-transparent"
-                }`}
-                style={{ backgroundColor: hex }}
-                aria-label={`Color ${hex}`}
-              />
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {COLORS.map((hex) => {
+              const selected = color === hex;
+              return (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setColor(hex)}
+                  className={`preserve-white flex h-6 w-6 items-center justify-center rounded-full transition ${
+                    selected
+                      ? "scale-105"
+                      : "opacity-80 hover:scale-105 hover:opacity-100"
+                  }`}
+                  style={{
+                    backgroundColor: hex,
+                    ...(selected
+                      ? {
+                          boxShadow:
+                            "0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-main)",
+                        }
+                      : {}),
+                  }}
+                  aria-label={`Color ${hex}`}
+                >
+                  {selected && (
+                    <Check className="h-3.5 w-3.5 stroke-[3] text-white drop-shadow-xs" />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -470,6 +493,16 @@ export function CategoriesModal({
               </div>
             );
           })}
+        </div>
+
+        <div className="mt-4 flex justify-end border-t border-slate-800/80 pt-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+          >
+            Cancelar / Cerrar
+          </button>
         </div>
       </div>
     </div>

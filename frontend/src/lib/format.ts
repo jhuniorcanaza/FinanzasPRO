@@ -45,6 +45,13 @@ export function toLocalDateInput(iso?: string | null): string {
   return `${y}-${m}-${d}`;
 }
 
+export function toLocalDateTimeInput(iso?: string | null): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  const tzOffsetMs = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
+}
+
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

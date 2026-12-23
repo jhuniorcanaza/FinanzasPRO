@@ -226,21 +226,23 @@ export default function AdminPage() {
               ({overview?.users.conversionRatePercent ?? 0}%)
             </span>
           </p>
-          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-slate-400">
             <span>MRR est.</span>
-            <span className="font-bold text-emerald-400">
+            <span className="font-bold whitespace-nowrap text-emerald-400">
               {formatMoney(estimatedMrr, "BOB", privacyMode)}/mes
             </span>
-            <span>a</span>
-            <input
-              type="number"
-              min="0"
-              value={proMonthlyPrice}
-              onChange={(e) => setProMonthlyPrice(e.target.value)}
-              className="w-12 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[11px] text-white outline-none"
-              title="Precio mensual de referencia en Bs"
-            />
-            <span>Bs</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span>a</span>
+              <input
+                type="number"
+                min="0"
+                value={proMonthlyPrice}
+                onChange={(e) => setProMonthlyPrice(e.target.value)}
+                className="w-12 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[11px] text-white outline-none"
+                title="Precio mensual de referencia en Bs"
+              />
+              <span>Bs</span>
+            </span>
           </div>
         </div>
 

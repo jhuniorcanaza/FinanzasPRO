@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ACCOUNT_TYPE_LABELS, BOLIVIA_ACCOUNT_PRESETS } from "@/lib/format";
 import type { AccountItem, AccountType, Currency } from "@/types/finance";
@@ -24,7 +24,7 @@ const COLORS = [
   "#8b5cf6",
   "#ec4899",
   "#f59e0b",
-  "#14b8a6",
+  "#ef4444",
   "#6366f1",
 ];
 
@@ -271,8 +271,9 @@ export function AccountFormModal({
           ) : (
             <p className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">
               Para modificar el saldo real usa el botón{" "}
-              <span className="font-medium text-slate-200">Ajustar saldo</span>{" "}
-              así el historial siempre cuadra al centavo.
+              <span className="font-medium text-slate-200">Ajustar</span> en la
+              tarjeta de esta cuenta, así el historial siempre cuadra al
+              centavo.
             </p>
           )}
 
@@ -299,21 +300,37 @@ export function AccountFormModal({
               <label className="mb-1.5 block text-xs font-medium text-slate-300">
                 Color
               </label>
-              <div className="flex flex-wrap gap-2">
-                {COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setColor(hex)}
-                    className={`h-7 w-7 rounded-full border-2 transition ${
-                      color === hex
-                        ? "scale-110 border-white"
-                        : "border-transparent opacity-80 hover:opacity-100"
-                    }`}
-                    style={{ backgroundColor: hex }}
-                    aria-label={`Color ${hex}`}
-                  />
-                ))}
+              <div className="grid max-w-[168px] grid-cols-4 gap-2.5">
+                {COLORS.map((hex) => {
+                  const selected = color === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setColor(hex)}
+                      className={`preserve-white flex h-8 w-8 items-center justify-center rounded-full transition ${
+                        selected
+                          ? "scale-105"
+                          : "opacity-80 hover:scale-105 hover:opacity-100"
+                      }`}
+                      style={{
+                        backgroundColor: hex,
+                        ...(selected
+                          ? {
+                              boxShadow:
+                                "0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-main)",
+                            }
+                          : {}),
+                      }}
+                      aria-label={`Color ${hex}`}
+                    >
+                      {selected && (
+                        <Check className="h-4 w-4 stroke-[3] text-white drop-shadow-xs" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -321,7 +338,7 @@ export function AccountFormModal({
               <label className="mb-1.5 block text-xs font-medium text-slate-300">
                 Ícono
               </label>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid max-w-[156px] grid-cols-3 gap-2">
                 {ICONS.map((item) => (
                   <button
                     key={item}
@@ -329,7 +346,7 @@ export function AccountFormModal({
                     onClick={() => setIcon(item)}
                     className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
                       icon === item
-                        ? "border-emerald-400 bg-emerald-500/15 text-emerald-300"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-400 ring-2 ring-emerald-500/35"
                         : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
                     }`}
                     aria-label={`Ícono ${item}`}

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { TrendingUp, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
 import type { AccountItem, ResaleItem } from "@/types/finance";
 
 interface SellItemModalProps {
@@ -32,6 +32,7 @@ export function SellItemModal({
   const [saleAccountId, setSaleAccountId] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [notes, setNotes] = useState("");
+  const [saleDateValue, setSaleDateValue] = useState("");
   const [includeDelivery, setIncludeDelivery] = useState(false);
   const [deliveryAmount, setDeliveryAmount] = useState("");
   const [deliveryAccountId, setDeliveryAccountId] = useState("");
@@ -46,6 +47,7 @@ export function SellItemModal({
     setSalePrice("");
     setBuyerName("");
     setNotes("");
+    setSaleDateValue(toLocalDateTimeInput());
     setIncludeDelivery(false);
     setDeliveryAmount("");
     setDeliveryDesc("Pasajes entrega");
@@ -122,6 +124,9 @@ export function SellItemModal({
           saleAccountId,
           ...(buyerName.trim() ? { buyerName: buyerName.trim() } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
+          ...(saleDateValue
+            ? { saleDate: new Date(saleDateValue).toISOString() }
+            : {}),
           ...(includeDelivery && safeDelivery > 0
             ? {
                 deliveryCost: {
@@ -372,7 +377,19 @@ export function SellItemModal({
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Fecha y hora de venta
+              </label>
+              <input
+                type="datetime-local"
+                value={saleDateValue}
+                onChange={(e) => setSaleDateValue(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
                 Comprador (opcional)
@@ -396,7 +413,7 @@ export function SellItemModal({
                 maxLength={300}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej. Pagó por QR Banco Unión"
+                placeholder="Ej. Pagó por QR"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>

@@ -21,6 +21,7 @@ import { useUserProfile } from "@/components/UserProfileContext";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import { ReportsModal } from "@/components/reports/ReportsModal";
 import { AccountIcon } from "@/components/accounts/AccountIcon";
+import { TransferModal } from "@/components/accounts/TransferModal";
 import { FinancialRadarSection } from "@/components/dashboard/FinancialRadarSection";
 import { CategoryBudgetsCard } from "@/components/transactions/CategoryBudgetsCard";
 import { CategoryIcon } from "@/components/transactions/CategoryIcon";
@@ -44,7 +45,12 @@ import type {
 } from "@/types/finance";
 
 export default function DashboardPage() {
-  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const {
+    profile,
+    loading: profileLoading,
+    privacyMode,
+    refreshShellStats,
+  } = useUserProfile();
   const currency = profile?.defaultCurrency ?? "BOB";
   const resaleEnabled = profile?.resaleModuleEnabled !== false;
 
@@ -80,6 +86,7 @@ export default function DashboardPage() {
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
+  const [transferOpen, setTransferOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState<{
     path: string;
@@ -126,11 +133,35 @@ export default function DashboardPage() {
     loadDashboard();
   }, [loadDashboard]);
 
-  if (loading) {
+  if (loading || (profileLoading && !profile)) {
     return (
-      <div className="flex items-center justify-center py-20 text-sm text-slate-400">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
-        Cargando tu panel financiero...
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="h-12 w-12 animate-pulse rounded-full bg-slate-800/80" />
+            <div className="space-y-2">
+              <div className="h-6 w-44 animate-pulse rounded-lg bg-slate-800/80" />
+              <div className="h-3.5 w-72 animate-pulse rounded bg-slate-800/60" />
+            </div>
+          </div>
+          <div className="hidden gap-2 sm:flex">
+            <div className="h-10 w-28 animate-pulse rounded-lg bg-slate-800/70" />
+            <div className="h-10 w-24 animate-pulse rounded-lg bg-slate-800/70" />
+            <div className="h-10 w-24 animate-pulse rounded-lg bg-slate-800/70" />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-28 animate-pulse rounded-xl border border-slate-800 bg-[#121826]"
+            />
+          ))}
+        </div>
+        <div className="flex items-center justify-center py-8 text-sm text-slate-400">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+          Cargando tu panel financiero...
+        </div>
       </div>
     );
   }
@@ -139,12 +170,13 @@ export default function DashboardPage() {
     profile?.nickname ||
     profile?.fullName?.split(" ")[0] ||
     profile?.email?.split("@")[0] ||
-    "Bienvenido";
+    "Usuario";
 
-  const hasAccounts = (accountsData?.accounts.length ?? 0) > 0;
-  const hasUsdAccounts =
-    accountsData?.accounts.some((a) => !a.isArchived && a.currency === "USD") ??
-    false;
+  const activeAccounts =
+    accountsData?.accounts.filter((a) => !a.isArchived) ?? [];
+  const hasAccounts = activeAccounts.length > 0;
+  const canTransfer = activeAccounts.length >= 2;
+  const hasUsdAccounts = activeAccounts.some((a) => a.currency === "USD");
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -164,26 +196,36 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {hasAccounts ? (
             <>
               <button
                 type="button"
                 onClick={() => setReportsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-emerald-500/60 hover:text-white"
               >
-                <FileBarChart2 className="h-4 w-4 text-emerald-400" />
+                <FileBarChart2 className="h-4 w-4 shrink-0 text-emerald-400" />
                 Reportes
               </button>
+              {canTransfer && (
+                <button
+                  type="button"
+                  onClick={() => setTransferOpen(true)}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-sky-500/60 hover:text-white"
+                >
+                  <ArrowLeftRight className="h-4 w-4 shrink-0 text-sky-400" />
+                  Traspaso
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setTxModalType("INCOME");
                   setTxModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 shrink-0" />
                 Ingreso
               </button>
               <button
@@ -192,18 +234,18 @@ export default function DashboardPage() {
                   setTxModalType("EXPENSE");
                   setTxModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-400"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 shrink-0" />
                 Gasto
               </button>
             </>
           ) : (
             <Link
               href="/accounts"
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4 shrink-0" />
               Crear mi primera cuenta
             </Link>
           )}
@@ -553,6 +595,18 @@ export default function DashboardPage() {
         onSaved={(msg) => {
           setToast(msg);
           window.setTimeout(() => setToast(null), 6000);
+          loadDashboard();
+          refreshShellStats();
+        }}
+      />
+
+      <TransferModal
+        open={transferOpen}
+        accounts={accountsData?.accounts ?? []}
+        onClose={() => setTransferOpen(false)}
+        onSuccess={(msg) => {
+          setToast(msg);
+          window.setTimeout(() => setToast(null), 5000);
           loadDashboard();
           refreshShellStats();
         }}

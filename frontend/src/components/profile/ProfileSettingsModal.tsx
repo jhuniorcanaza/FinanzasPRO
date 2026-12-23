@@ -304,10 +304,10 @@ export function ProfileSettingsModal({
           </div>
 
           {/* Nickname & Full Name */}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Apodo (cómo quieres que te llame Finly)
+                Apodo (opcional)
               </label>
               <input
                 type="text"
@@ -317,6 +317,9 @@ export function ProfileSettingsModal({
                 placeholder="Ej. Jhunior, Dani, TecnoStore"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Cómo quieres que te llame Finly en tu panel.
+              </p>
             </div>
 
             <div>

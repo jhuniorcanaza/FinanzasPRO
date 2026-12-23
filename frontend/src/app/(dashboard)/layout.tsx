@@ -872,14 +872,14 @@ export default function DashboardLayout({
             </div>
           )}
 
-          <main className="flex-1 p-4 pb-32 sm:p-5 sm:pb-28 md:p-8 md:pb-12">
+          <main className="flex-1 p-4 pb-40 sm:p-5 sm:pb-40 md:p-8 md:pb-36">
             {children}
           </main>
         </div>
 
         {/* Global Floating Buttons: Finly IA + Quick Add (+) */}
         {showFloatingAdd && (
-          <div className="fixed right-4 bottom-4 z-40 flex flex-col items-center gap-2.5 sm:right-5 sm:bottom-5 sm:gap-3">
+          <div className="fixed right-3.5 bottom-3.5 z-40 flex flex-col items-center gap-2 sm:right-5 sm:bottom-5 sm:gap-2.5">
             <button
               type="button"
               onClick={openAiAssistant}

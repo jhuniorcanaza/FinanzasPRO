@@ -178,7 +178,7 @@ export function GoalMovementModal({
                 <button
                   type="button"
                   onClick={() => setAmount(String(goal.requiredPerDay))}
-                  className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-emerald-500/60"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-emerald-500/60"
                 >
                   Cuota hoy ({formatMoney(goal.requiredPerDay, goal.currency)})
                 </button>
@@ -187,7 +187,7 @@ export function GoalMovementModal({
                 <button
                   type="button"
                   onClick={() => setAmount(String(goal.requiredPerWeek))}
-                  className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-emerald-500/60"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-emerald-500/60"
                 >
                   Cuota semana (
                   {formatMoney(goal.requiredPerWeek, goal.currency)})
@@ -196,7 +196,7 @@ export function GoalMovementModal({
               <button
                 type="button"
                 onClick={() => setAmount(String(goal.remainingAmount))}
-                className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
               >
                 Completar ({formatMoney(goal.remainingAmount, goal.currency)})
               </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Info, X } from "lucide-react";
+import { Check, Info, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney, toLocalDateInput } from "@/lib/format";
 import type { AccountItem, Currency, GoalItem } from "@/types/finance";
@@ -31,6 +31,7 @@ const COLORS = [
   "#ec4899",
   "#14b8a6",
   "#f97316",
+  "#ef4444",
 ];
 
 function defaultDateInMonths(months: number): string {
@@ -232,7 +233,7 @@ export function GoalFormModal({
         </div>
 
         {!isEditing && (
-          <div className="mb-4 flex flex-wrap gap-1.5">
+          <div className="mb-4 grid grid-cols-2 gap-2">
             {PRESETS.map((p) => (
               <button
                 key={p.label}
@@ -242,13 +243,13 @@ export function GoalFormModal({
                   setIcon(p.icon);
                   setColor(p.color);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-200 hover:border-emerald-500/60"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/60"
               >
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: p.color }}
                 />
-                {p.label}
+                <span className="truncate">{p.label}</span>
               </button>
             ))}
           </div>
@@ -451,23 +452,42 @@ export function GoalFormModal({
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-300">
                 Color
               </label>
-              <div className="flex flex-wrap gap-2">
-                {COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => setColor(hex)}
-                    className={`h-6 w-6 rounded-full border-2 ${
-                      color === hex ? "scale-110 border-white" : "border-transparent"
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+              <div className="grid max-w-[168px] grid-cols-4 gap-2.5">
+                {COLORS.map((hex) => {
+                  const selected = color === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`Color ${hex}`}
+                      onClick={() => setColor(hex)}
+                      className={`preserve-white flex h-7 w-7 items-center justify-center rounded-full transition ${
+                        selected
+                          ? "scale-105"
+                          : "opacity-80 hover:scale-105 hover:opacity-100"
+                      }`}
+                      style={{
+                        backgroundColor: hex,
+                        ...(selected
+                          ? {
+                              boxShadow:
+                                "0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-main)",
+                            }
+                          : {}),
+                      }}
+                    >
+                      {selected && (
+                        <Check className="h-3.5 w-3.5 stroke-[3] text-white drop-shadow-xs" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -475,15 +495,16 @@ export function GoalFormModal({
               <label className="mb-1.5 block text-xs font-medium text-slate-300">
                 Ícono
               </label>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid max-w-[204px] grid-cols-5 gap-1.5">
                 {GOAL_ICONS.map((ic) => (
                   <button
                     key={ic}
                     type="button"
+                    aria-label={`Ícono ${ic}`}
                     onClick={() => setIcon(ic)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                       icon === ic
-                        ? "border-emerald-400 bg-emerald-500/15 text-emerald-300"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-400 ring-2 ring-emerald-500/35"
                         : "border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
                     }`}
                   >

@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, ArrowRight, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
 import type { AccountItem } from "@/types/finance";
 
 interface TransferModalProps {
@@ -32,6 +32,7 @@ export function TransferModal({
   const [destinationAmount, setDestinationAmount] = useState("");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
+  const [dateValue, setDateValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,6 +51,7 @@ export function TransferModal({
     setDestinationAmount("");
     setDescription("");
     setNotes("");
+    setDateValue(toLocalDateTimeInput());
   }, [open, activeAccounts, preselectedFromId]);
 
   const fromAccount = activeAccounts.find((a) => a.id === fromId);
@@ -124,6 +126,7 @@ export function TransferModal({
             : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
+          ...(dateValue ? { date: new Date(dateValue).toISOString() } : {}),
         }),
       });
       onSuccess(
@@ -343,22 +346,36 @@ export function TransferModal({
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Descripción (opcional)
-            </label>
-            <input
-              type="text"
-              maxLength={140}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={
-                fromAccount && toAccount
-                  ? `Traspaso: ${fromAccount.name} → ${toAccount.name}`
-                  : "Ej. Retiro de cajero para pasajes"
-              }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
-            />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Fecha y hora
+              </label>
+              <input
+                type="datetime-local"
+                value={dateValue}
+                onChange={(e) => setDateValue(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Descripción (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={140}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={
+                  fromAccount && toAccount
+                    ? `${fromAccount.name} → ${toAccount.name}`
+                    : "Ej. Retiro de cajero"
+                }
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
+              />
+            </div>
           </div>
 
           <div>

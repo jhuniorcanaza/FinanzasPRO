@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { ImagePlus, Info, Loader2, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
 import { uploadResalePhoto } from "@/lib/storage";
 import type { AccountItem, Currency, ResaleItem } from "@/types/finance";
 
@@ -47,6 +47,7 @@ export function BuyItemModal({
   const [manualCurrency, setManualCurrency] = useState<Currency>("BOB");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
+  const [purchaseDateValue, setPurchaseDateValue] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [extraCosts, setExtraCosts] = useState<ExtraDraft[]>([]);
@@ -67,6 +68,7 @@ export function BuyItemModal({
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
       setDescription(itemToEdit.description ?? "");
       setNotes(itemToEdit.notes ?? "");
+      setPurchaseDateValue(toLocalDateTimeInput(itemToEdit.purchaseDate));
       setImageUrl(itemToEdit.imageUrl ?? null);
       setExtraCosts([]);
     } else {
@@ -80,6 +82,7 @@ export function BuyItemModal({
       setManualCurrency(activeAccounts[0]?.currency ?? "BOB");
       setDescription("");
       setNotes("");
+      setPurchaseDateValue(toLocalDateTimeInput());
       setImageUrl(null);
       setExtraCosts([]);
     }
@@ -188,6 +191,9 @@ export function BuyItemModal({
             description: description.trim() || null,
             notes: notes.trim() || null,
             imageUrl: imageUrl || null,
+            ...(purchaseDateValue
+              ? { purchaseDate: new Date(purchaseDateValue).toISOString() }
+              : {}),
           }),
         });
         onSaved(`Equipo "${name.trim()}" actualizado.`);
@@ -229,6 +235,9 @@ export function BuyItemModal({
               : { currency: manualCurrency }),
             ...(description.trim() ? { description: description.trim() } : {}),
             ...(notes.trim() ? { notes: notes.trim() } : {}),
+            ...(purchaseDateValue
+              ? { purchaseDate: new Date(purchaseDateValue).toISOString() }
+              : {}),
             ...(imageUrl ? { imageUrl } : {}),
             ...(cleanedExtras.length > 0
               ? { initialExtraCosts: cleanedExtras }
@@ -342,7 +351,7 @@ export function BuyItemModal({
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej. Audífonos, Parlante, Celular, Prenda"
+                placeholder="Ej. Audífonos, Parlante, Celular"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -585,26 +594,42 @@ export function BuyItemModal({
             </>
           )}
 
-          {(!isEditing || itemToEdit?.status !== "SOLD") && (
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Estado en inventario
+                Fecha y hora de compra
               </label>
-              <select
-                value={status}
-                onChange={(e) =>
-                  setStatus(
-                    e.target.value as "IN_STOCK" | "IN_REPAIR" | "RESERVED",
-                  )
-                }
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-              >
-                <option value="IN_STOCK">En stock (Listo para vender)</option>
-                <option value="IN_REPAIR">En reparación / limpieza</option>
-                <option value="RESERVED">Reservado por comprador</option>
-              </select>
+              <input
+                type="datetime-local"
+                value={purchaseDateValue}
+                onChange={(e) => setPurchaseDateValue(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              />
             </div>
-          )}
+
+            {(!isEditing || itemToEdit?.status !== "SOLD") ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Estado en inventario
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) =>
+                    setStatus(
+                      e.target.value as "IN_STOCK" | "IN_REPAIR" | "RESERVED",
+                    )
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+                >
+                  <option value="IN_STOCK">En stock (Listo para vender)</option>
+                  <option value="IN_REPAIR">En reparación / limpieza</option>
+                  <option value="RESERVED">Reservado por comprador</option>
+                </select>
+              </div>
+            ) : (
+              <div />
+            )}
+          </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">

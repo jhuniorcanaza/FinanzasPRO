@@ -4,6 +4,8 @@ import type {
   Currency,
   DebtItem,
   GoalItem,
+  RecurringExpenseItem,
+  ReminderItem,
   ResaleItem,
   ResaleSummary,
   TransactionItem,
@@ -24,13 +26,17 @@ export interface FullReportPayload {
   resaleItems: ResaleItem[];
   resaleSummary: ResaleSummary | null;
   goals: GoalItem[];
+  recurringExpenses?: RecurringExpenseItem[];
   debts: DebtItem[];
+  reminders?: ReminderItem[];
   sections: {
     accounts: boolean;
     transactions: boolean;
     inventory: boolean;
     goals: boolean;
+    bills?: boolean;
     debts: boolean;
+    reminders?: boolean;
   };
 }
 
@@ -71,6 +77,20 @@ const GOAL_STATUS_LABELS: Record<string, string> = {
   COMPLETED: "Completado",
   PAUSED: "Pausado",
   CANCELLED: "Cancelado",
+};
+
+const BILL_STATUS_LABELS: Record<string, string> = {
+  PAID_AHEAD: "Al día",
+  UPCOMING: "Pendiente",
+  DUE_SOON: "Por vencer",
+  OVERDUE: "Vencido",
+};
+
+const REMINDER_REPEAT_LABELS: Record<string, string> = {
+  ONCE: "Una sola vez",
+  DAILY: "Todos los días",
+  WEEKLY: "Cada semana",
+  MONTHLY: "Cada mes",
 };
 
 const CURRENCY_SHORT: Record<string, string> = {
@@ -366,7 +386,9 @@ export async function exportExecutivePdfReport(
 
   cursorY += kpiH + 8;
 
+  let sectionIndex = 0;
   const addSectionTitle = (title: string) => {
+    sectionIndex += 1;
     if (cursorY > pageHeight - 36) {
       doc.addPage();
       cursorY = 18;
@@ -374,7 +396,7 @@ export async function exportExecutivePdfReport(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
-    doc.text(title, margin, cursorY);
+    doc.text(`${sectionIndex}. ${title}`, margin, cursorY);
     doc.setDrawColor(226, 232, 240);
     doc.line(margin, cursorY + 1.8, pageWidth - margin, cursorY + 1.8);
     cursorY += 5;
@@ -384,9 +406,9 @@ export async function exportExecutivePdfReport(
     (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable
       ?.finalY ?? cursorY;
 
-  // SECTION 1: ACCOUNTS
+  // SECTION: ACCOUNTS
   if (data.sections.accounts && data.accounts.length > 0) {
-    addSectionTitle("1. Cuentas y Bancos Activos");
+    addSectionTitle("Cuentas y Bancos Activos");
     const nonArchived = data.accounts.filter((a) => !a.isArchived);
     autoTable(doc, {
       startY: cursorY,
@@ -420,7 +442,7 @@ export async function exportExecutivePdfReport(
     data.analytics &&
     data.analytics.byCategory.length > 0
   ) {
-    addSectionTitle("2. Distribución de Gastos por Categoría");
+    addSectionTitle("Distribución de Gastos por Categoría");
     autoTable(doc, {
       startY: cursorY,
       margin: { left: margin, right: margin },
@@ -449,7 +471,7 @@ export async function exportExecutivePdfReport(
 
   // SECTION 3: INVENTORY & LOTS
   if (data.sections.inventory && data.resaleItems.length > 0) {
-    addSectionTitle("3. Inventario, Lotes y Ganancias");
+    addSectionTitle("Inventario, Lotes y Ganancias");
     autoTable(doc, {
       startY: cursorY,
       margin: { left: margin, right: margin },
@@ -496,7 +518,7 @@ export async function exportExecutivePdfReport(
 
   // SECTION 4: GOALS
   if (data.sections.goals && data.goals.length > 0) {
-    addSectionTitle("4. Objetivos de Ahorro");
+    addSectionTitle("Objetivos de Ahorro");
     autoTable(doc, {
       startY: cursorY,
       margin: { left: margin, right: margin },
@@ -532,9 +554,54 @@ export async function exportExecutivePdfReport(
     cursorY = getLastTableY() + 8;
   }
 
-  // SECTION 5: DEBTS
+  // SECTION: RECURRING BILLS & FIXED SERVICES
+  const billsList = data.recurringExpenses ?? [];
+  if (data.sections.bills && billsList.length > 0) {
+    addSectionTitle("Servicios y Pagos Mensuales");
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      head: [
+        [
+          "Servicio",
+          "Modalidad",
+          "Próx. Vencimiento",
+          "Estado",
+          "Monto Mes",
+          "Pendiente Est.",
+        ],
+      ],
+      body: billsList.map((b) => [
+        b.name,
+        b.billingType === "VARIABLE" ? "Variable" : "Fija",
+        formatDateOnly(b.nextDueDate),
+        !b.isActive
+          ? "Pausado"
+          : BILL_STATUS_LABELS[b.billStatus] || b.billStatus,
+        `${b.billingType === "VARIABLE" ? "~" : ""}${formatMoney(b.amount, b.currency)}`,
+        b.isActive && b.isPendingThisMonth
+          ? formatMoney(b.estimatedDueTotal, b.currency)
+          : formatMoney(0, b.currency),
+      ]),
+      styles: { fontSize: 8, cellPadding: 2.3, textColor: [30, 41, 59] },
+      headStyles: {
+        fillColor: [245, 158, 11],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: {
+        2: { halign: "center" },
+        4: { halign: "right" },
+        5: { halign: "right", fontStyle: "bold" },
+      },
+    });
+    cursorY = getLastTableY() + 8;
+  }
+
+  // SECTION: DEBTS
   if (data.sections.debts && data.debts.length > 0) {
-    addSectionTitle("5. Control de Deudas (Me deben / Debo)");
+    addSectionTitle("Control de Deudas (Me deben / Debo)");
     autoTable(doc, {
       startY: cursorY,
       margin: { left: margin, right: margin },
@@ -545,7 +612,11 @@ export async function exportExecutivePdfReport(
         formatMoney(d.totalAmount, d.currency),
         formatMoney(d.paidAmount, d.currency),
         formatMoney(d.remainingAmount, d.currency),
-        d.status === "PAID" ? "Saldada" : "Pendiente",
+        d.status === "PAID"
+          ? "Saldada"
+          : d.isOverdue
+            ? `Vencida (${d.overdueDays ?? 1}d)`
+            : "Pendiente",
       ]),
       styles: { fontSize: 8, cellPadding: 2.3, textColor: [30, 41, 59] },
       headStyles: {
@@ -559,6 +630,32 @@ export async function exportExecutivePdfReport(
         3: { halign: "right" },
         4: { halign: "right", fontStyle: "bold" },
       },
+    });
+    cursorY = getLastTableY() + 8;
+  }
+
+  // SECTION: REMINDERS
+  const remindersList = data.reminders ?? [];
+  if (data.sections.reminders && remindersList.length > 0) {
+    addSectionTitle("Recordatorios Programados");
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      head: [["Recordatorio", "Frecuencia", "Próximo Aviso", "Estado", "Nota"]],
+      body: remindersList.map((r) => [
+        r.title,
+        REMINDER_REPEAT_LABELS[r.repeat] || r.repeat,
+        formatDateTime(r.remindAt),
+        !r.isEnabled ? "Desactivado" : r.isDue ? "Pendiente ahora" : "Activo",
+        r.notes?.trim() || "—",
+      ]),
+      styles: { fontSize: 8, cellPadding: 2.2, textColor: [30, 41, 59] },
+      headStyles: {
+        fillColor: [14, 165, 233],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
     });
     cursorY = getLastTableY() + 8;
   }
@@ -1916,6 +2013,143 @@ export async function exportFullExcelReport(
 
     autoFitColumns(wsDebts, debtSpecs, headerIdx, totRow.number);
     addCreditFooter(wsDebts, debtSpecs.length);
+  }
+
+  // SHEET 6: SERVICIOS Y FIJOS
+  const billsList = data.recurringExpenses ?? [];
+  if (data.sections.bills && billsList.length > 0) {
+    const wsBills = wb.addWorksheet("Servicios y Fijos");
+    configurePrintLandscape(wsBills);
+
+    const billSpecs: ColumnSpec[] = [
+      { header: "Servicio / Pago", align: "left", minWidth: 24, maxWidth: 34, wrap: true },
+      { header: "Modalidad", align: "center", minWidth: 14, maxWidth: 18 },
+      { header: "Débito Auto.", align: "center", minWidth: 13, maxWidth: 15 },
+      { header: "Próx. Vencimiento", align: "center", minWidth: 16, maxWidth: 18 },
+      { header: "Estado", align: "center", minWidth: 14, maxWidth: 16 },
+      { header: "Monto Mensual", align: "right", minWidth: 15, maxWidth: 18 },
+      { header: "Pendiente Est.", align: "right", minWidth: 15, maxWidth: 18 },
+      { header: "Moneda", align: "center", minWidth: 10, maxWidth: 12 },
+      { header: "Notas", align: "left", minWidth: 20, maxWidth: 34, wrap: true },
+    ];
+
+    const headerIdx = addSheetBanner(
+      wsBills,
+      billSpecs.length,
+      "Servicios Básicos y Pagos Mensuales",
+      baseSubtitle,
+      "FFD97706",
+    );
+    writeTableHeader(wsBills, headerIdx, billSpecs, "FFD97706", true, true);
+
+    const firstRow = headerIdx + 1;
+    billsList.forEach((b, idx) => {
+      const pendingVal = b.isActive && b.isPendingThisMonth ? b.estimatedDueTotal : 0;
+      const row = wsBills.addRow([
+        b.name,
+        b.billingType === "VARIABLE" ? "Consumo variable" : "Tarifa fija",
+        b.isAutoDebit ? "Sí" : "No",
+        formatDateOnly(b.nextDueDate),
+        !b.isActive
+          ? "Pausado"
+          : BILL_STATUS_LABELS[b.billStatus] || b.billStatus,
+        b.amount,
+        pendingVal,
+        CURRENCY_SHORT[b.currency] || b.currency,
+        b.notes?.trim() || "—",
+      ]);
+      styleDataRow(row, idx, billSpecs);
+      row.getCell(6).numFmt = NUM_FMT_MONEY;
+      row.getCell(7).numFmt = NUM_FMT_MONEY;
+      row.getCell(5).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: {
+          argb: !b.isActive
+            ? "FF64748B"
+            : b.billStatus === "OVERDUE"
+              ? "FFE11D48"
+              : b.billStatus === "DUE_SOON"
+                ? "FFD97706"
+                : "FF059669",
+        },
+      };
+    });
+
+    const lastRow = wsBills.rowCount;
+    const totRow = wsBills.addRow([
+      `TOTAL SERVICIOS (${billsList.length})`,
+      "",
+      "",
+      "",
+      "",
+      { formula: `SUM(F${firstRow}:F${lastRow})` },
+      { formula: `SUM(G${firstRow}:G${lastRow})` },
+      curLabel,
+      "",
+    ]);
+    styleTotalRow(totRow, billSpecs, "FFFFFBEB", "FF0F172A");
+    totRow.getCell(6).numFmt = NUM_FMT_MONEY;
+    totRow.getCell(7).numFmt = NUM_FMT_MONEY;
+
+    autoFitColumns(wsBills, billSpecs, headerIdx, totRow.number);
+    addCreditFooter(wsBills, billSpecs.length);
+  }
+
+  // SHEET 7: RECORDATORIOS
+  const remindersList = data.reminders ?? [];
+  if (data.sections.reminders && remindersList.length > 0) {
+    const wsRem = wb.addWorksheet("Recordatorios");
+    configurePrintLandscape(wsRem);
+
+    const remSpecs: ColumnSpec[] = [
+      { header: "Recordatorio", align: "left", minWidth: 28, maxWidth: 40, wrap: true },
+      { header: "Frecuencia", align: "center", minWidth: 16, maxWidth: 18 },
+      { header: "Próximo Aviso", align: "center", minWidth: 20, maxWidth: 24 },
+      { header: "Estado", align: "center", minWidth: 16, maxWidth: 18 },
+      { header: "Notas", align: "left", minWidth: 24, maxWidth: 42, wrap: true },
+    ];
+
+    const headerIdx = addSheetBanner(
+      wsRem,
+      remSpecs.length,
+      "Recordatorios Programados",
+      baseSubtitle,
+      "FF0284C7",
+    );
+    writeTableHeader(wsRem, headerIdx, remSpecs, "FF0284C7", true, true);
+
+    remindersList.forEach((r, idx) => {
+      const statusLabel = !r.isEnabled
+        ? "Desactivado"
+        : r.isDue
+          ? "Pendiente ahora"
+          : "Activo";
+      const row = wsRem.addRow([
+        r.title,
+        REMINDER_REPEAT_LABELS[r.repeat] || r.repeat,
+        formatDateTime(r.remindAt),
+        statusLabel,
+        r.notes?.trim() || "—",
+      ]);
+      styleDataRow(row, idx, remSpecs);
+      row.getCell(4).font = {
+        name: "Calibri",
+        bold: true,
+        size: 10,
+        color: {
+          argb: !r.isEnabled
+            ? "FF64748B"
+            : r.isDue
+              ? "FFD97706"
+              : "FF059669",
+        },
+      };
+    });
+
+    autoFitColumns(wsRem, remSpecs, headerIdx, wsRem.rowCount);
+    addCreditFooter(wsRem, remSpecs.length);
   }
 
   const buffer = await wb.xlsx.writeBuffer();

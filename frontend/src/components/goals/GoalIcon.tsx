@@ -3,6 +3,7 @@
 import {
   Car,
   GraduationCap,
+  Heart,
   Home,
   Laptop,
   Plane,
@@ -21,6 +22,7 @@ export const GOAL_ICONS = [
   "plane",
   "home",
   "graduation-cap",
+  "heart",
   "sparkles",
 ];
 
@@ -46,6 +48,8 @@ export function GoalIcon({
       return <Home className={className} />;
     case "graduation-cap":
       return <GraduationCap className={className} />;
+    case "heart":
+      return <Heart className={className} />;
     case "sparkles":
       return <Sparkles className={className} />;
     default:

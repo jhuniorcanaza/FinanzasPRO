@@ -26,6 +26,7 @@ import type {
   DebtsResponse,
   GoalsOverviewResponse,
   PeriodFilter,
+  RemindersResponse,
   ResaleResponse,
   TransactionsAnalyticsResponse,
   TransactionsResponse,
@@ -68,7 +69,9 @@ export function ReportsModal({
     profile?.resaleModuleEnabled !== false,
   );
   const [includeGoals, setIncludeGoals] = useState(true);
+  const [includeBills, setIncludeBills] = useState(true);
   const [includeDebts, setIncludeDebts] = useState(true);
+  const [includeReminders, setIncludeReminders] = useState(true);
 
   const [busyFormat, setBusyFormat] = useState<"pdf" | "xlsx" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,35 +123,39 @@ export function ReportsModal({
         }
       }
 
-      const [accs, txs, analytics, resale, goals, debts] = await Promise.all([
-        apiFetch<AccountsResponse>("/accounts"),
-        includeTransactions
-          ? apiFetch<TransactionsResponse>(
-              `/transactions?${txParams.toString()}`,
-            )
-          : Promise.resolve({
-              items: [],
-              pagination: { total: 0, page: 1, limit: 1000, totalPages: 1 },
-              summary: {
-                count: 0,
-                incomeByCurrency: { BOB: 0, USD: 0 },
-                expenseByCurrency: { BOB: 0, USD: 0 },
-                netByCurrency: { BOB: 0, USD: 0 },
-              },
-            }),
-        apiFetch<TransactionsAnalyticsResponse>(
-          `/transactions/analytics?${analyticsParams.toString()}`,
-        ),
-        includeInventory
-          ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
-          : Promise.resolve(null),
-        includeGoals
-          ? apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`)
-          : Promise.resolve(null),
-        includeDebts
-          ? apiFetch<DebtsResponse>(`/debts?status=ALL&currency=${currency}`)
-          : Promise.resolve(null),
-      ]);
+      const [accs, txs, analytics, resale, goals, debts, reminders] =
+        await Promise.all([
+          apiFetch<AccountsResponse>("/accounts"),
+          includeTransactions
+            ? apiFetch<TransactionsResponse>(
+                `/transactions?${txParams.toString()}`,
+              )
+            : Promise.resolve({
+                items: [],
+                pagination: { total: 0, page: 1, limit: 1000, totalPages: 1 },
+                summary: {
+                  count: 0,
+                  incomeByCurrency: { BOB: 0, USD: 0 },
+                  expenseByCurrency: { BOB: 0, USD: 0 },
+                  netByCurrency: { BOB: 0, USD: 0 },
+                },
+              }),
+          apiFetch<TransactionsAnalyticsResponse>(
+            `/transactions/analytics?${analyticsParams.toString()}`,
+          ),
+          includeInventory
+            ? apiFetch<ResaleResponse>(`/resale?status=ALL&currency=${currency}`)
+            : Promise.resolve(null),
+          includeGoals || includeBills
+            ? apiFetch<GoalsOverviewResponse>(`/goals?currency=${currency}`)
+            : Promise.resolve(null),
+          includeDebts
+            ? apiFetch<DebtsResponse>(`/debts?status=ALL&currency=${currency}`)
+            : Promise.resolve(null),
+          includeReminders
+            ? apiFetch<RemindersResponse>("/reminders")
+            : Promise.resolve(null),
+        ]);
 
       const periodLabel =
         period === "custom"
@@ -176,13 +183,17 @@ export function ReportsModal({
         resaleItems: resale?.items ?? [],
         resaleSummary: resale?.summary ?? null,
         goals: goals?.goals ?? [],
+        recurringExpenses: goals?.recurringExpenses ?? [],
         debts: debts?.items ?? [],
+        reminders: reminders?.items ?? [],
         sections: {
           accounts: includeAccounts,
           transactions: includeTransactions,
           inventory: includeInventory,
           goals: includeGoals,
+          bills: includeBills,
           debts: includeDebts,
+          reminders: includeReminders,
         },
       };
 
@@ -359,9 +370,19 @@ export function ReportsModal({
                   toggle: setIncludeGoals,
                 },
                 {
+                  label: "Servicios y Fijos",
+                  checked: includeBills,
+                  toggle: setIncludeBills,
+                },
+                {
                   label: "Deudas (Me deben / Debo)",
                   checked: includeDebts,
                   toggle: setIncludeDebts,
+                },
+                {
+                  label: "Recordatorios",
+                  checked: includeReminders,
+                  toggle: setIncludeReminders,
                 },
               ].map((item) => (
                 <label

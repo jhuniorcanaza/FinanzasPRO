@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { ResaleStatus } from '@prisma/client';
 import {
+  IsDateString,
   IsIn,
   IsOptional,
   IsString,
@@ -53,4 +54,9 @@ export class UpdateResaleItemDto {
   @IsString()
   @MaxLength(400)
   notes?: string | null;
+
+  @ApiPropertyOptional({ example: '2026-12-20T14:30:00.000Z' })
+  @IsOptional()
+  @IsDateString({}, { message: 'Fecha de compra inválida.' })
+  purchaseDate?: string;
 }

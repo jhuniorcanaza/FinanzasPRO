@@ -54,10 +54,10 @@ interface ChatMessage {
 const MAX_RECORD_SECONDS = 20;
 
 const QUICK_PROMPTS = [
-  "Hoy gasté 4 Bs en pasaje al ir a recoger a mi pareja",
+  "Hoy gasté 25 Bs en almuerzo con efectivo",
   "¿Qué deudas tengo y cuánto puedo gastar hoy?",
-  "Si compro un equipo en 220 Bs, gasto 15 Bs de pasaje y lo vendo en 350 Bs, ¿cuánto gano?",
-  "Recuérdame hoy a las 8pm anotar mis gastos",
+  "Si compro un producto en 200 Bs y lo vendo en 320 Bs, ¿cuál es mi ganancia y ROI?",
+  "Recuérdame hoy a las 20:00 anotar mis gastos del día",
 ];
 
 function toDateTimeLocalValue(iso?: string): string {
@@ -703,7 +703,7 @@ export function FinlyAiDrawer({
                 onChange={(e) => setInput(e.target.value)}
                 maxLength={350}
                 disabled={sending}
-                placeholder="Ej. Gasté 4 Bs en pasaje o pregunta tus deudas..."
+                placeholder="Escribe o dicta un movimiento, consulta tus saldos o calcula una ganancia..."
                 className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-500 disabled:opacity-60"
               />
 

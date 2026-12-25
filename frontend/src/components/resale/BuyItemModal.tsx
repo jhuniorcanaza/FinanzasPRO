@@ -493,7 +493,7 @@ export function BuyItemModal({
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej. UPS Forza 2200W, Audífonos, Celular"
+                placeholder="Nombre del producto o lote"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -507,7 +507,7 @@ export function BuyItemModal({
                 maxLength={80}
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
-                placeholder="Ej. Facebook Marketplace, TikTok, Mayorista"
+                placeholder="Canal o proveedor (opcional)"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -575,7 +575,7 @@ export function BuyItemModal({
                     required
                     value={purchasePrice}
                     onChange={(e) => setPurchasePrice(e.target.value)}
-                    placeholder={numericQuantity > 1 ? "Ej. 1350.00" : "Ej. 850.00"}
+                    placeholder="0.00"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -628,7 +628,7 @@ export function BuyItemModal({
                       <Split className="h-4 w-4 text-sky-400" />
                       <div>
                         <p className="text-xs font-semibold text-white">
-                          ¿Pagaste combinando cuentas? (ej. Efectivo + BCP / QR)
+                          ¿Pagaste con más de una cuenta? (Efectivo + Banco / QR)
                         </p>
                         <p className="text-[11px] text-slate-400">
                           Divide la compra en 2 o más cuentas en{" "}
@@ -688,7 +688,7 @@ export function BuyItemModal({
                             onChange={(e) =>
                               updateSplitRow(row.id, "amount", e.target.value)
                             }
-                            placeholder={idx === 0 ? "Ej. 500.00" : "Ej. 350.00"}
+                            placeholder="0.00"
                             className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-emerald-500 sm:col-span-3"
                           />
 
@@ -816,7 +816,7 @@ export function BuyItemModal({
                         onChange={(e) =>
                           updateExtraRow(row.id, "description", e.target.value)
                         }
-                        placeholder="Ej. Pasajes / Cargador"
+                        placeholder="Concepto del costo extra"
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-5"
                       />
                       <input
@@ -827,7 +827,7 @@ export function BuyItemModal({
                         onChange={(e) =>
                           updateExtraRow(row.id, "amount", e.target.value)
                         }
-                        placeholder="10.00"
+                        placeholder="0.00"
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-2"
                       />
                       <select
@@ -927,7 +927,7 @@ export function BuyItemModal({
               maxLength={400}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ej. Sin caja, batería al 92%, se puede vender en 320 Bs"
+              placeholder="Estado, características o notas adicionales"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>

@@ -151,8 +151,7 @@ export function TransferModal({
           <div>
             <h2 className="text-lg font-bold text-white">Traspaso interno</h2>
             <p className="text-xs text-slate-400">
-              Mueve dinero entre tus cuentas (ej. BCP → Efectivo) sin contarlo
-              como gasto.
+              Mueve dinero entre tus cuentas sin contarlo como gasto ni ingreso.
             </p>
           </div>
           <button
@@ -250,7 +249,7 @@ export function TransferModal({
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="Ej. 200.00"
+              placeholder="0.00"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
@@ -371,7 +370,7 @@ export function TransferModal({
                 placeholder={
                   fromAccount && toAccount
                     ? `${fromAccount.name} → ${toAccount.name}`
-                    : "Ej. Retiro de cajero"
+                    : "Descripción del traspaso"
                 }
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
@@ -387,7 +386,7 @@ export function TransferModal({
               maxLength={300}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Ej. Cajero automático / Transferencia QR"
+              placeholder="Nota o referencia adicional (opcional)"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>

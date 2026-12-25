@@ -445,7 +445,7 @@ function TransactionFormModalInner({
                 autoFocus
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="Ej. 15.00"
+                placeholder="0.00"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -593,8 +593,8 @@ function TransactionFormModalInner({
                   selectedCategory
                     ? `Por defecto: "${selectedCategory.name}"`
                     : type === "INCOME"
-                      ? "Ej. Sueldo, cobro o ingreso extra"
-                      : "Ej. Pasaje, almuerzo, farmacia"
+                      ? "Descripción del ingreso"
+                      : "Descripción del gasto"
                 }
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
@@ -622,11 +622,7 @@ function TransactionFormModalInner({
               maxLength={300}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={
-                type === "INCOME"
-                  ? "Ej. Transferencia QR / cliente o detalle"
-                  : "Ej. Pagado con QR / detalle extra"
-              }
+              placeholder="Nota o referencia adicional (opcional)"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>

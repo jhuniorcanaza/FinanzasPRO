@@ -119,18 +119,18 @@ export class GoalsController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Eliminar un objetivo de ahorro (opcionalmente devolviendo el saldo apartado a sus cuentas de origen)' })
+  @ApiOperation({ summary: 'Eliminar un objetivo de ahorro (devuelve automáticamente el saldo apartado a sus cuentas de origen)' })
   @ApiQuery({ name: 'returnToOrigin', required: false, type: Boolean })
   removeGoal(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query('returnToOrigin') returnToOrigin?: string,
   ) {
-    return this.goalsService.removeGoal(
-      user.id,
-      id,
-      returnToOrigin === 'true' || returnToOrigin === '1',
-    );
+    const shouldReturn =
+      returnToOrigin === undefined
+        ? true
+        : returnToOrigin !== 'false' && returnToOrigin !== '0';
+    return this.goalsService.removeGoal(user.id, id, shouldReturn);
   }
 
   // Recurring fixed & variable services/bills

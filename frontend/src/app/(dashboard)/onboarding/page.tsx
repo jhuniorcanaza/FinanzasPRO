@@ -346,7 +346,7 @@ export default function OnboardingPage() {
                   onChange={(e) =>
                     updateAccount(activeIndex, { name: e.target.value })
                   }
-                  placeholder="Ej. Efectivo, BCP, Banco Unión..."
+                  placeholder="Nombre de tu cuenta o billetera"
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-center text-sm font-semibold text-white outline-none focus:border-emerald-500"
                 />
               </div>

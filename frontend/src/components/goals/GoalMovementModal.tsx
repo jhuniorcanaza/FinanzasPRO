@@ -427,7 +427,7 @@ function GoalMovementModalInner({
               autoFocus
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="Ej. 100.00"
+              placeholder="0.00"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
             />
           </div>
@@ -625,10 +625,10 @@ function GoalMovementModalInner({
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
                 mode === "contribute"
-                  ? "Ej. Ahorro de ventas de la semana"
+                  ? "Referencia de este aporte (opcional)"
                   : mode === "spend"
-                    ? "Ej. Comprado en tienda oficial con garantía"
-                    : "Ej. Emergencia / cambio de planes"
+                    ? "Detalle de la compra (opcional)"
+                    : "Motivo del retiro (opcional)"
               }
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />

@@ -69,6 +69,15 @@ export class DebtsController {
     return this.debtsService.pay(user.id, id, dto, user.timezone);
   }
 
+  @Post(':id/revert-last-payment')
+  @ApiOperation({ summary: 'Deshacer el último cobro o pago registrado en una deuda y revertir su cuenta' })
+  revertLastPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.debtsService.revertLastPayment(user.id, id, user.timezone);
+  }
+
   @Delete(':id')
   @ApiOperation({ summary: 'Eliminar registro de deuda' })
   remove(

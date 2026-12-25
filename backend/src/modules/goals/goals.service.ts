@@ -1492,7 +1492,7 @@ export class GoalsService implements OnApplicationBootstrap {
   async removeGoal(
     userId: string,
     goalId: string,
-    returnToOrigin = false,
+    returnToOrigin = true,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const goal = await tx.goal.findFirst({

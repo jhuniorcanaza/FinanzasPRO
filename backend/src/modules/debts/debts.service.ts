@@ -354,6 +354,87 @@ export class DebtsService {
     });
   }
 
+  async revertLastPayment(userId: string, id: string, timeZone?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const debt = await tx.debt.findFirst({ where: { id, userId } });
+      if (!debt) {
+        throw new NotFoundException('Registro de deuda no encontrado.');
+      }
+      if (debt.paidAmount.lte(0)) {
+        throw new BadRequestException(
+          'Esta deuda no tiene abonos registrados para deshacer.',
+        );
+      }
+
+      const isReceiving = debt.type === DebtType.RECEIVABLE;
+      const expectedDesc = isReceiving
+        ? `Cobro deuda: ${debt.personName}`
+        : `Pago deuda: ${debt.personName}`;
+
+      const linkedTx = await tx.transaction.findFirst({
+        where: {
+          userId,
+          scope: TransactionScope.TRANSFER,
+          type: isReceiving ? TransactionType.INCOME : TransactionType.EXPENSE,
+          currency: debt.currency,
+          description: expectedDesc,
+          amount: { lte: debt.paidAmount },
+        },
+        include: { account: true },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      });
+
+      let revertedAmount = debt.paidAmount;
+      let reversedAccountName: string | null = null;
+
+      if (linkedTx) {
+        revertedAmount = linkedTx.amount;
+        reversedAccountName = linkedTx.account.name;
+
+        if (
+          isReceiving &&
+          linkedTx.account.type !== AccountType.CREDIT_CARD &&
+          linkedTx.account.currentBalance.lt(linkedTx.amount)
+        ) {
+          throw new BadRequestException(
+            `No se puede deshacer este cobro porque "${linkedTx.account.name}" no tiene saldo suficiente (${toNumber(linkedTx.account.currentBalance)} ${linkedTx.account.currency}).`,
+          );
+        }
+
+        await tx.account.update({
+          where: { id: linkedTx.accountId },
+          data: {
+            currentBalance: isReceiving
+              ? { decrement: linkedTx.amount }
+              : { increment: linkedTx.amount },
+          },
+        });
+
+        await tx.transaction.delete({ where: { id: linkedTx.id } });
+      }
+
+      const nextPaid = Prisma.Decimal.max(
+        new Prisma.Decimal(0),
+        debt.paidAmount.sub(revertedAmount),
+      );
+      const updated = await tx.debt.update({
+        where: { id: debt.id },
+        data: {
+          paidAmount: nextPaid,
+          status: nextPaid.gte(debt.totalAmount)
+            ? DebtStatus.PAID
+            : DebtStatus.OPEN,
+        },
+      });
+
+      return {
+        debt: this.formatDebt(updated, new Date(), timeZone),
+        revertedAmount: toNumber(revertedAmount),
+        reversedAccountName,
+      };
+    });
+  }
+
   async remove(userId: string, id: string) {
     const existing = await this.prisma.debt.findFirst({
       where: { id, userId },

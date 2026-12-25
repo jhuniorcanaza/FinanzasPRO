@@ -266,7 +266,7 @@ export function GoalFormModal({
               maxLength={80}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Celular gama alta (iPhone / Galaxy S)"
+              placeholder="Nombre de tu objetivo de ahorro"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
@@ -283,7 +283,7 @@ export function GoalFormModal({
                 required
                 value={targetAmount}
                 onChange={(e) => setTargetAmount(e.target.value)}
-                placeholder="Ej. 5000"
+                placeholder="0.00"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
               />
             </div>

@@ -155,7 +155,7 @@ export function AdjustBalanceModal({
               maxLength={140}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Ej. Cuadre con app del banco / billetera"
+              placeholder="Motivo del ajuste (opcional)"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-emerald-500"
             />
           </div>

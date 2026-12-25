@@ -315,7 +315,7 @@ export function ProfileSettingsModal({
                 maxLength={40}
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                placeholder="Ej. Jhunior, Dani, TecnoStore"
+                placeholder="Cómo quieres que te llamemos"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
               <p className="mt-1 text-[11px] text-slate-500">

@@ -659,7 +659,7 @@ export default function RemindersPage() {
                   maxLength={100}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ej. Anotar gastos del día / Pagar plan móvil"
+                  placeholder="Título del recordatorio"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </div>

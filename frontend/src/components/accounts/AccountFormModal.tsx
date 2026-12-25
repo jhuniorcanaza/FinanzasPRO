@@ -208,7 +208,7 @@ export function AccountFormModal({
               maxLength={60}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. BCP, Banco Unión, Efectivo"
+              placeholder="Nombre del banco, efectivo o billetera"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>

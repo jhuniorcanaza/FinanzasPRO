@@ -267,11 +267,7 @@ export function CategoriesModal({
               maxLength={40}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={
-                tab === "EXPENSE"
-                  ? "Ej. Pasajes, Comida, Gimnasio"
-                  : "Ej. Freelance, Comisión"
-              }
+              placeholder="Nombre de la categoría"
               className="min-w-0 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 sm:flex-1"
             />
             <button
@@ -313,7 +309,7 @@ export function CategoriesModal({
                   min="0.01"
                   value={monthlyBudget}
                   onChange={(e) => setMonthlyBudget(e.target.value)}
-                  placeholder="Ej. 250 (vacío = sin límite)"
+                  placeholder="Sin límite si se deja vacío"
                   className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-semibold text-white outline-none focus:border-emerald-500"
                 />
                 <select

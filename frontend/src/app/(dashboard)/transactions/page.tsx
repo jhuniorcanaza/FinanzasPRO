@@ -773,7 +773,7 @@ export default function TransactionsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar (ej. pasaje, almuerzo)..."
+              placeholder="Buscar por descripción o nota..."
               className="w-full rounded-lg border border-slate-800 bg-slate-950 py-2 pr-3 pl-9 text-xs text-white outline-none focus:border-emerald-500"
             />
           </div>

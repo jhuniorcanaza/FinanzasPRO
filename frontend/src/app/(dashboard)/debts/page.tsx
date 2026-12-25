@@ -11,6 +11,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -52,13 +53,15 @@ export default function DebtsPage() {
   const [affectAccount, setAffectAccount] = useState(false);
   const [createAccountId, setCreateAccountId] = useState("");
 
-  // Inline delete confirm
+  // Inline confirmations
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRevertId, setConfirmRevertId] = useState<string | null>(null);
+  const [revertingId, setRevertingId] = useState<string | null>(null);
 
-  // Pay modal
+  // Pay modal (payAccountId: null = not chosen yet, "" = no account change, uuid = chosen account)
   const [payDebt, setPayDebt] = useState<DebtItem | null>(null);
   const [payAmount, setPayAmount] = useState("");
-  const [payAccountId, setPayAccountId] = useState("");
+  const [payAccountId, setPayAccountId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const showToast = useCallback((msg: string) => {
@@ -204,6 +207,14 @@ export default function DebtsPage() {
     if (!payDebt) return;
     const num = Number(payAmount);
     if (!Number.isFinite(num) || num <= 0) return;
+    if (payAccountId === null) {
+      setError(
+        payDebt.type === "RECEIVABLE"
+          ? 'Selecciona la cuenta donde entró el dinero (o elige "No mover cuentas").'
+          : 'Selecciona la cuenta desde donde pagas (o elige "No mover cuentas").',
+      );
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -216,6 +227,7 @@ export default function DebtsPage() {
       });
       setPayDebt(null);
       setPayAmount("");
+      setPayAccountId(null);
       showToast(
         payDebt.type === "RECEIVABLE"
           ? "Cobro registrado correctamente."
@@ -226,6 +238,32 @@ export default function DebtsPage() {
       setError(err instanceof Error ? err.message : "No se pudo registrar el abono.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRevertLastPayment(item: DebtItem) {
+    setRevertingId(item.id);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        revertedAmount: number;
+        reversedAccountName: string | null;
+      }>(`/debts/${item.id}/revert-last-payment`, { method: "POST" });
+      setConfirmRevertId(null);
+      showToast(
+        res.reversedAccountName
+          ? `Se deshizo el abono de ${formatMoney(res.revertedAmount, item.currency)} y se revirtió en "${res.reversedAccountName}".`
+          : `Se deshizo el último abono de ${formatMoney(res.revertedAmount, item.currency)}.`,
+      );
+      await Promise.all([loadData(), refreshShellStats()]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo deshacer el último abono.",
+      );
+    } finally {
+      setRevertingId(null);
     }
   }
 
@@ -478,24 +516,67 @@ export default function DebtsPage() {
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
-                  {!isPaid ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayDebt(item);
-                        setPayAmount(String(item.remainingAmount));
-                        setPayAccountId(matchingAccounts[0]?.id ?? "");
-                      }}
-                      className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                    >
-                      {isReceivable ? "Registrar cobro" : "Registrar pago"}
-                    </button>
-                  ) : (
-                    <span className="text-xs font-medium text-emerald-400">
-                      Completado
-                    </span>
-                  )}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isPaid ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayDebt(item);
+                          setPayAmount(String(item.remainingAmount));
+                          setPayAccountId(
+                            matchingAccounts.length === 1
+                              ? matchingAccounts[0].id
+                              : null,
+                          );
+                        }}
+                        className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                      >
+                        {isReceivable ? "Registrar cobro" : "Registrar pago"}
+                      </button>
+                    ) : (
+                      <span className="text-xs font-medium text-emerald-400">
+                        Completado
+                      </span>
+                    )}
+
+                    {item.paidAmount > 0 &&
+                      (confirmRevertId === item.id ? (
+                        <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px]">
+                          <span className="text-amber-200">
+                            ¿Deshacer último {isReceivable ? "cobro" : "pago"}?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRevertId(null)}
+                            className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800"
+                          >
+                            No
+                          </button>
+                          <button
+                            type="button"
+                            disabled={revertingId === item.id}
+                            onClick={() => handleRevertLastPayment(item)}
+                            className="rounded bg-amber-400 px-2 py-0.5 font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                          >
+                            {revertingId === item.id ? "..." : "Sí"}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setConfirmRevertId(item.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                          title="Deshacer último cobro o pago y revertir el saldo de la cuenta"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Deshacer {isReceivable ? "cobro" : "pago"}
+                        </button>
+                      ))}
+                  </div>
 
                   {isConfirmingDelete ? (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
@@ -621,7 +702,7 @@ export default function DebtsPage() {
                   required
                   value={personName}
                   onChange={(e) => setPersonName(e.target.value)}
-                  placeholder="Ej. Carlos Mamani"
+                  placeholder="Nombre de la persona o cliente"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </div>
@@ -646,7 +727,7 @@ export default function DebtsPage() {
                     required
                     value={totalAmount}
                     onChange={(e) => setTotalAmount(e.target.value)}
-                    placeholder="250.00"
+                    placeholder="0.00"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -682,7 +763,7 @@ export default function DebtsPage() {
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ej. Saldo pendiente por parlante JBL"
+                  placeholder="Motivo o referencia (opcional)"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </div>
@@ -819,9 +900,14 @@ export default function DebtsPage() {
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-300">
                   {payDebt.type === "RECEIVABLE"
-                    ? "¿Dónde entra este dinero?"
-                    : "¿Desde qué cuenta pagas?"}
+                    ? "Elige dónde entró este dinero:"
+                    : "Elige desde qué cuenta pagas:"}
                 </label>
+                {payAccountId === null && (
+                  <p className="mb-2 text-[11px] text-amber-300">
+                    Toca una opción para evitar registrar el movimiento en la cuenta equivocada.
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   {matchingAccounts.map((acc) => {
                     const selected = payAccountId === acc.id;

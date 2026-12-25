@@ -485,7 +485,7 @@ export default function GoalsPage() {
                           min="0"
                           value={reserveInput}
                           onChange={(e) => setReserveInput(e.target.value)}
-                          placeholder="Ej. 3000"
+                          placeholder="0.00"
                           className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-emerald-500"
                         />
                         <button
@@ -960,7 +960,7 @@ export default function GoalsPage() {
                         <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
                           <span className="text-rose-200">
                             {hasAccountSavings
-                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} apartados en esta meta. ¿Quieres devolver ese ahorro a su(s) cuenta(s) de origen al borrar?`
+                              ? `Al eliminar esta meta se devolverán automáticamente ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} a su(s) cuenta(s) de origen.`
                               : goal.currentAmount > 0
                                 ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} registrados como ahorro externo. ¿Eliminar este objetivo?`
                                 : "¿Eliminar este objetivo?"}
@@ -973,27 +973,23 @@ export default function GoalsPage() {
                             >
                               Cancelar
                             </button>
-                            {hasAccountSavings && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleDeleteGoal(goal, true)}
-                                className="rounded bg-emerald-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                              >
-                                {isBusy ? "..." : "Borrar y devolver ahorro"}
-                              </button>
-                            )}
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleDeleteGoal(goal, false)}
-                              className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                              onClick={() =>
+                                handleDeleteGoal(goal, hasAccountSavings)
+                              }
+                              className={`rounded px-2.5 py-1 font-semibold disabled:opacity-50 ${
+                                hasAccountSavings
+                                  ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                                  : "bg-rose-500 text-white hover:bg-rose-400"
+                              }`}
                             >
                               {isBusy
                                 ? "..."
                                 : hasAccountSavings
-                                  ? "Solo borrar"
-                                  : "Sí, borrar"}
+                                  ? "Eliminar y devolver ahorro"
+                                  : "Sí, eliminar"}
                             </button>
                           </div>
                         </div>
@@ -1135,39 +1131,6 @@ export default function GoalsPage() {
                 })}
               </div>
             )}
-          </section>
-
-          {/* Clean bridge card to dedicated Servicios y Pagos module */}
-          <section className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-[#121826] p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-                <Receipt className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-white">
-                  Servicios básicos y pagos mensuales ahora tienen su propio módulo
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Tienes{" "}
-                  <strong className="text-amber-300">
-                    {formatMoney(
-                      budget?.fixedExpensesRemaining ?? 0,
-                      currency,
-                      privacyMode,
-                    )}
-                  </strong>{" "}
-                  pendientes en servicios activos (fijos y variables como Luz,
-                  Agua, Gas e Internet), descontados automáticamente de tu
-                  límite diario.
-                </p>
-              </div>
-            </div>
-            <Link
-              href="/bills"
-              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/20"
-            >
-              Ir a Servicios y Pagos →
-            </Link>
           </section>
         </>
       )}

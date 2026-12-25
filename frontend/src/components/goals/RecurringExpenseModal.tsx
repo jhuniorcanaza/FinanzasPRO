@@ -388,7 +388,7 @@ export function RecurringExpenseModal({
               maxLength={60}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Internet ENTEL, Luz ELFEC, Gas YPFB, Google One"
+              placeholder="Nombre del servicio o suscripción"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
             />
           </div>
@@ -405,7 +405,7 @@ export function RecurringExpenseModal({
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="180"
+                placeholder="0.00"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -453,7 +453,7 @@ export function RecurringExpenseModal({
               <div className="min-w-0">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
                   <Zap className="h-3.5 w-3.5 text-violet-400" />
-                  Cobro / débito automático (ej. Google One, Netflix, Spotify)
+                  Cobro o débito automático en cuenta / tarjeta
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-400">
                   Indica que este servicio se cobra solo en tu tarjeta o cuenta,
@@ -497,7 +497,7 @@ export function RecurringExpenseModal({
                 maxLength={300}
                 value={paymentUrl}
                 onChange={(e) => setPaymentUrl(e.target.value)}
-                placeholder="https://tienda.nube.entel.bo/facturas"
+                placeholder="https://portal-de-pagos.ejemplo.com"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -550,7 +550,7 @@ export function RecurringExpenseModal({
                     onChange={(e) =>
                       updateDetail(row.id, "label", e.target.value)
                     }
-                    placeholder="Ej. NUS / N° Cuenta"
+                    placeholder="Etiqueta del dato (ej. N° Cuenta, Código)"
                     className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
                   />
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -561,7 +561,7 @@ export function RecurringExpenseModal({
                       onChange={(e) =>
                         updateDetail(row.id, "value", e.target.value)
                       }
-                      placeholder="Ej. 291538"
+                      placeholder="Valor o código del servicio"
                       className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-500"
                     />
                     <button
@@ -621,7 +621,7 @@ export function RecurringExpenseModal({
                 maxLength={200}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej. A nombre de papá / Plan 200GB"
+                placeholder="Observaciones o referencia (opcional)"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
               />
             </div>

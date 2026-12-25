@@ -656,7 +656,7 @@ export function SellItemModal({
                     maxLength={100}
                     value={tradeInName}
                     onChange={(e) => setTradeInName(e.target.value)}
-                    placeholder="Ej. Mando PlayStation 5"
+                    placeholder="Nombre del producto recibido"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
                   />
                 </div>
@@ -672,7 +672,7 @@ export function SellItemModal({
                     required
                     value={tradeInValue}
                     onChange={(e) => setTradeInValue(e.target.value)}
-                    placeholder="Ej. 550.00"
+                    placeholder="0.00"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-violet-400"
                   />
                 </div>
@@ -806,15 +806,7 @@ export function SellItemModal({
                       ? setTradeInCashAmount(e.target.value)
                       : setSalePrice(e.target.value)
                   }
-                  placeholder={
-                    isTradeIn
-                      ? tradeInCashMode === "RECEIVE"
-                        ? "Ej. 1350.00"
-                        : "Ej. 700.00"
-                      : isMultiUnit
-                        ? "Ej. 450.00"
-                        : "Ej. 1550.00"
-                  }
+                  placeholder="0.00"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
                 />
                 {!isTradeIn && qtyToSell > 1 && hasValidDeal && (
@@ -977,7 +969,7 @@ export function SellItemModal({
                         onChange={(e) =>
                           updateSplitRow(row.id, "amount", e.target.value)
                         }
-                        placeholder={idx === 0 ? "Ej. 700.00" : "Ej. 650.00"}
+                        placeholder="0.00"
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-emerald-500 sm:col-span-3"
                       />
 
@@ -1065,7 +1057,7 @@ export function SellItemModal({
                   type="text"
                   value={deliveryDesc}
                   onChange={(e) => setDeliveryDesc(e.target.value)}
-                  placeholder="Pasajes entrega"
+                  placeholder="Concepto de envío o entrega"
                   className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
                 />
                 <input
@@ -1074,7 +1066,7 @@ export function SellItemModal({
                   min="0.01"
                   value={deliveryAmount}
                   onChange={(e) => setDeliveryAmount(e.target.value)}
-                  placeholder="10.00"
+                  placeholder="0.00"
                   className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
                 />
                 <select
@@ -1192,7 +1184,7 @@ export function SellItemModal({
                 maxLength={100}
                 value={buyerName}
                 onChange={(e) => setBuyerName(e.target.value)}
-                placeholder="Ej. Carlos / Marketplace"
+                placeholder="Nombre o canal del cliente"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -1206,7 +1198,7 @@ export function SellItemModal({
                 maxLength={300}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej. Pagó parte QR y efectivo"
+                placeholder="Nota o referencia adicional"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>

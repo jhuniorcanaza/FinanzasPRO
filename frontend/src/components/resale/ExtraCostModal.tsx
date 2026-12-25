@@ -215,7 +215,7 @@ export function ExtraCostModal({
                 maxLength={140}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ej. Pasajes en micro / Cargador original"
+                placeholder="Descripción del costo adicional"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -232,7 +232,7 @@ export function ExtraCostModal({
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  placeholder="10.00"
+                  placeholder="0.00"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
                 />
               </div>
@@ -296,7 +296,7 @@ export function ExtraCostModal({
         ) : (
           <div className="space-y-3">
             <p className="text-xs text-slate-400">
-              Si ya anotaste el pasaje como gasto normal (ej. en el micro),
+              Si ya registraste este costo como gasto personal,
               vincúlalo aquí: pasa a costo de{" "}
               <span className="font-semibold text-white">{item.name}</span> y se
               quita de tus gastos personales sin descontar tu cuenta dos veces.

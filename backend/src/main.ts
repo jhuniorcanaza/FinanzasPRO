@@ -7,11 +7,20 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.set('trust proxy', 1);
+  expressApp.disable('x-powered-by');
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      contentSecurityPolicy: false,
+    }),
+  );
   app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
   app.setGlobalPrefix('api');
+  app.enableShutdownHooks();
 
   const rawOrigins = process.env.FRONTEND_URL || 'http://localhost:3000';
   const allowedOrigins = rawOrigins

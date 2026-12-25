@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -22,6 +23,10 @@ export class AiController {
   }
 
   @Post('chat')
+  @Throttle({
+    short: { limit: 3, ttl: 5_000 },
+    default: { limit: 15, ttl: 60_000 },
+  })
   @ApiOperation({
     summary:
       'Enviar consulta de texto o nota de voz a Finly IA (solo finanzas e inventario)',

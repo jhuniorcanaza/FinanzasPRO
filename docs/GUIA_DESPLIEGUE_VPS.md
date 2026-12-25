@@ -6,9 +6,28 @@ Esta guía sigue al pie de la letra las reglas de convivencia de la VPS comparti
 
 ## Arquitectura en la VPS
 
-- **`finly_frontend`** (Next.js 15 Standalone · puerto interno **`3000`**): sirve toda la app web, PWA y reenvía internamente todas las llamadas `/api/*` hacia `finly_backend:4000` (cero problemas de CORS y solo necesitas un subdominio: `https://finly.lynnks.com.bo`).
-- **`finly_backend`** (NestJS 11 + Prisma 6 · puerto interno **`4000`**): API conectada a Supabase PostgreSQL y Google Gemini.
-- **Sin `ports:` en el host:** ningún contenedor ocupa puertos del servidor anfitrión, evitando cualquier conflicto con otros proyectos.
+- **`finly_frontend`** (Next.js 15 Standalone · puerto interno **`3000`** · único contenedor en `proxy_network`): sirve la app web, PWA, cabeceras HTTP de seguridad y reenvía `/api/*` por red interna hacia `finly_backend:4000`.
+- **`finly_backend`** (NestJS 11 + Prisma 6 · puerto interno **`4000`** · aislado en `finly_internal`): API con rate limiting (`@nestjs/throttler`), verificación local JWT JWKS (`ES256`), conexión a `finly_postgres` (< 2 ms) y Google Gemini.
+- **`finly_postgres`** (PostgreSQL 17 Alpine · aislado en `finly_internal` · 0 puertos expuestos): base de datos local tuneada ultraligera (~40–65 MB RAM, tope duro 256 MB, `0.50 CPU`, volumen persistente `finly_postgres_data`). Supabase permanece activo únicamente para Login con Google y Storage (fotos/PDFs, 0 MB de archivos en la VPS).
+- **Sin `ports:` en el host y techos estrictos de recursos:** ningún contenedor ocupa puertos del servidor anfitrión ni puede saturar RAM, CPU o logs (`10 MB × 3` rotados).
+
+---
+
+## Migración desde Supabase a PostgreSQL local + backups automáticos
+
+```bash
+cd ~/finly
+git pull origin main
+chmod +x scripts/migrate-supabase-to-local.sh scripts/backup-postgres.sh
+./scripts/migrate-supabase-to-local.sh
+docker compose build finly_backend && docker compose build finly_frontend && docker compose up -d
+```
+
+Para activar backups diarios automáticos a las 03:00 (comprimidos `.sql.gz`, retención 14 días):
+
+```bash
+(crontab -l 2>/dev/null; echo "0 3 * * * $HOME/finly/scripts/backup-postgres.sh >> $HOME/finly/backups/cron.log 2>&1") | crontab -
+```
 
 ---
 

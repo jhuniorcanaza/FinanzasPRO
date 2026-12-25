@@ -14,6 +14,7 @@ const FORWARDED_REQUEST_HEADERS = [
   "x-timezone",
   "user-agent",
   "x-forwarded-for",
+  "x-real-ip",
 ];
 
 async function proxyRequest(
@@ -51,6 +52,8 @@ async function proxyRequest(
     const responseHeaders = new Headers();
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    const retryAfter = upstream.headers.get("retry-after");
+    if (retryAfter) responseHeaders.set("retry-after", retryAfter);
     responseHeaders.set("cache-control", "no-store");
 
     if (upstream.status === 204 || upstream.status === 304) {

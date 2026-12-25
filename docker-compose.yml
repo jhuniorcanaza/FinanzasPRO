@@ -1,17 +1,78 @@
 # =============================================================================
 # Finly — Producción Docker Compose (VPS compartida con proxy_network)
 # =============================================================================
-# Reglas de la VPS respetadas al 100%:
+# Reglas de la VPS y blindaje de recursos respetados al 100%:
 #  - CERO puertos expuestos al host (sin 'ports:' -> cero choques de puertos)
-#  - container_name únicos: finly_frontend y finly_backend
-#  - Conectados a la red externa 'proxy_network' + red privada interna
-#  - Un solo punto de entrada para el proxy Nginx de la VPS:
-#      container_name: finly_frontend
-#      puerto interno: 3000
-#    (Next.js reenvía internamente /api/* hacia http://finly_backend:4000)
+#  - container_name únicos: finly_frontend, finly_backend, finly_postgres
+#  - SOLO finly_frontend se conecta a 'proxy_network' (puerto interno 3000)
+#  - finly_backend y finly_postgres viven aislados en 'finly_internal'
+#    (invisibles para internet y para otros contenedores de la VPS compartida)
+#  - Techos estrictos de RAM, CPU, PIDs y rotación de logs en los 3 servicios
+#    (consumo típico total ~220-320 MB RAM, < 1% CPU en reposo)
 # =============================================================================
 
+x-logging-default: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
+  finly_postgres:
+    image: postgres:17-alpine
+    container_name: finly_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finly_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-finly}
+      TZ: UTC
+    # Tuneo ultraligero para VPS compartida (~40-65 MB RAM en uso normal)
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=64MB"
+      - "-c"
+      - "effective_cache_size=128MB"
+      - "-c"
+      - "work_mem=4MB"
+      - "-c"
+      - "maintenance_work_mem=32MB"
+      - "-c"
+      - "max_connections=30"
+      - "-c"
+      - "idle_in_transaction_session_timeout=30000"
+      - "-c"
+      - "idle_session_timeout=600000"
+      - "-c"
+      - "wal_level=minimal"
+      - "-c"
+      - "max_wal_senders=0"
+      - "-c"
+      - "checkpoint_timeout=10min"
+      - "-c"
+      - "max_wal_size=128MB"
+      - "-c"
+      - "random_page_cost=1.1"
+    volumes:
+      - finly_postgres_data:/var/lib/postgresql/data
+      - ./backend/prisma/local_init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finly_app} -d ${POSTGRES_DB:-finly}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    memswap_limit: 384m
+    cpus: 0.50
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    networks:
+      - finly_internal
+
   finly_backend:
     build:
       context: ./backend
@@ -23,10 +84,20 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
+      NODE_OPTIONS: --max-old-space-size=256
     expose:
       - "4000"
+    depends_on:
+      finly_postgres:
+        condition: service_healthy
+    mem_limit: 384m
+    memswap_limit: 512m
+    cpus: 0.75
+    pids_limit: 120
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     networks:
-      - proxy_network
       - finly_internal
 
   finly_frontend:
@@ -47,15 +118,27 @@ services:
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=256
       BACKEND_INTERNAL_URL: http://finly_backend:4000
     expose:
       - "3000"
     depends_on:
       finly_backend:
         condition: service_healthy
+    mem_limit: 384m
+    memswap_limit: 512m
+    cpus: 0.75
+    pids_limit: 120
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     networks:
       - proxy_network
       - finly_internal
+
+volumes:
+  finly_postgres_data:
+    name: finly_postgres_data
 
 networks:
   proxy_network:

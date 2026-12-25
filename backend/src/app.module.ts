@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
-import { APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { UserReadCacheInterceptor } from './common/cache/user-cache.interceptor';
+import { RealIpThrottlerGuard } from './common/guards/real-ip-throttler.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -21,6 +23,18 @@ import { AiModule } from './modules/ai/ai.module';
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    ThrottlerModule.forRoot([
+      {
+        name: 'short',
+        ttl: 1_000,
+        limit: 25,
+      },
+      {
+        name: 'default',
+        ttl: 60_000,
+        limit: 150,
+      },
+    ]),
     PrismaModule,
     HealthModule,
     AuthModule,
@@ -36,6 +50,10 @@ import { AiModule } from './modules/ai/ai.module';
     AiModule,
   ],
   providers: [
+    {
+      provide: APP_GUARD,
+      useClass: RealIpThrottlerGuard,
+    },
     {
       provide: APP_INTERCEPTOR,
       useClass: UserReadCacheInterceptor,

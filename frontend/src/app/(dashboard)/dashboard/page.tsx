@@ -50,6 +50,7 @@ export default function DashboardPage() {
     loading: profileLoading,
     privacyMode,
     refreshShellStats,
+    dataVersion,
   } = useUserProfile();
   const currency = profile?.defaultCurrency ?? "BOB";
   const resaleEnabled = profile?.resaleModuleEnabled !== false;
@@ -132,6 +133,10 @@ export default function DashboardPage() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadDashboard();
+  }, [dataVersion, loadDashboard]);
 
   if (loading || (profileLoading && !profile)) {
     return (

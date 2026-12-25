@@ -50,6 +50,29 @@ function toLocalDateTimeInput(iso?: string): string {
   return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
 }
 
+function pickSmartDefaultAccountId(
+  activeAccounts: AccountItem[],
+  txType: "INCOME" | "EXPENSE",
+): string {
+  if (activeAccounts.length === 0) return "";
+  try {
+    const key =
+      txType === "INCOME" ? "fp_last_income_acc" : "fp_last_expense_acc";
+    const saved = window.localStorage.getItem(key);
+    if (saved && activeAccounts.some((a) => a.id === saved)) {
+      return saved;
+    }
+  } catch {}
+  if (txType === "EXPENSE") {
+    const cash = activeAccounts.find(
+      (a) => a.type === "CASH" && !a.isBusinessCapital,
+    );
+    if (cash) return cash.id;
+  }
+  const personal = activeAccounts.find((a) => !a.isBusinessCapital);
+  return personal?.id ?? activeAccounts[0].id;
+}
+
 export function TransactionFormModal(props: TransactionFormModalProps) {
   if (!props.open) return null;
   const instanceKey = props.transactionToEdit
@@ -91,7 +114,7 @@ function TransactionFormModalInner({
         transactionToEdit.account?.id ||
         activeAccounts[0]?.id ||
         ""
-      : activeAccounts[0]?.id || "",
+      : pickSmartDefaultAccountId(activeAccounts, initialType),
   );
   const [categoryId, setCategoryId] = useState<string>(() =>
     transactionToEdit
@@ -142,12 +165,12 @@ function TransactionFormModalInner({
     };
   }, [transactionToEdit]);
 
-  // If accounts finished loading slightly after mount when creating a new movement, select first active
+  // If accounts finished loading slightly after mount when creating a new movement, pick smart default
   useEffect(() => {
     if (!accountId && activeAccounts.length > 0) {
-      setAccountId(activeAccounts[0].id);
+      setAccountId(pickSmartDefaultAccountId(activeAccounts, type));
     }
-  }, [accountId, activeAccounts]);
+  }, [accountId, activeAccounts, type]);
 
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.type === type),
@@ -360,6 +383,12 @@ function TransactionFormModalInner({
           type === "INCOME"
             ? `Ingreso de ${formatMoney(numericAmount, selectedAccount?.currency)} registrado.`
             : `Gasto de ${formatMoney(numericAmount, selectedAccount?.currency)} registrado.`;
+        try {
+          window.localStorage.setItem(
+            type === "INCOME" ? "fp_last_income_acc" : "fp_last_expense_acc",
+            accountId,
+          );
+        } catch {}
         onSaved(`${baseMsg}${formatBudgetAlertSuffix(res?.budgetAlert)}`);
       }
       onClose();
@@ -432,46 +461,79 @@ function TransactionFormModalInner({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Monto ({selectedAccount?.currency === "USD" ? "USD" : "Bs"})
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                autoFocus
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
-              />
-            </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-300">
+              Monto ({selectedAccount?.currency === "USD" ? "USD" : "Bs"})
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              autoFocus
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-lg font-bold text-white outline-none focus:border-emerald-500"
+            />
+          </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Cuenta / Banco
-              </label>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+              {type === "INCOME" ? "Cuenta donde entra" : "Cuenta con la que pagas"}
+            </label>
+            {activeAccounts.length === 0 ? (
+              <p className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-400">
+                Sin cuentas activas
+              </p>
+            ) : activeAccounts.length <= 6 ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {activeAccounts.map((acc) => {
+                  const selected = accountId === acc.id;
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => setAccountId(acc.id)}
+                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                        selected
+                          ? type === "INCOME"
+                            ? "border-emerald-500 bg-emerald-500/15"
+                            : "border-rose-500 bg-rose-500/15"
+                          : "border-slate-800 bg-slate-950 hover:border-slate-600"
+                      }`}
+                    >
+                      <span className="flex w-full items-center gap-1.5 text-xs font-bold text-white">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: acc.color }}
+                        />
+                        <span className="truncate">{acc.name}</span>
+                        {selected && (
+                          <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        )}
+                      </span>
+                      <span className="mt-0.5 text-[11px] font-medium text-slate-400 tabular-nums">
+                        {formatMoney(acc.currentBalance, acc.currency)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
               <select
                 value={accountId}
                 required
                 onChange={(e) => setAccountId(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2.5 pr-8 pl-3 text-sm text-white outline-none focus:border-emerald-500"
               >
-                {activeAccounts.length === 0 ? (
-                  <option value="">Sin cuentas activas</option>
-                ) : (
-                  activeAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({formatMoney(acc.currentBalance, acc.currency)}
-                      )
-                    </option>
-                  ))
-                )}
+                {activeAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
+                  </option>
+                ))}
               </select>
-            </div>
+            )}
           </div>
 
           {insufficientBalance && selectedAccount && (

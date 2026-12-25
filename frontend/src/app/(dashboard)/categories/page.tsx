@@ -23,7 +23,7 @@ import type {
 } from "@/types/finance";
 
 export default function CategoriesPage() {
-  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [tab, setTab] = useState<CategoryType>("EXPENSE");
   const [categories, setCategories] = useState<CategoryItem[]>(
     () => getCachedApi<CategoryItem[]>("/categories") ?? [],
@@ -74,6 +74,10 @@ export default function CategoriesPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
 
   const filtered = useMemo(
     () => categories.filter((c) => c.type === tab),

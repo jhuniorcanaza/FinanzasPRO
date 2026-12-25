@@ -488,17 +488,26 @@ export class TransactionsService {
     categoryId: string | null,
     currency: Currency,
     timeZone?: string,
+    preloadedCategory?: {
+      id: string;
+      name: string;
+      monthlyBudget: Prisma.Decimal | null;
+      budgetCurrency: Currency;
+    } | null,
   ) {
     if (!categoryId) return null;
-    const category = await this.prisma.category.findFirst({
-      where: { id: categoryId, userId, type: CategoryType.EXPENSE },
-      select: {
-        id: true,
-        name: true,
-        monthlyBudget: true,
-        budgetCurrency: true,
-      },
-    });
+    const category =
+      preloadedCategory !== undefined
+        ? preloadedCategory
+        : await this.prisma.category.findFirst({
+            where: { id: categoryId, userId, type: CategoryType.EXPENSE },
+            select: {
+              id: true,
+              name: true,
+              monthlyBudget: true,
+              budgetCurrency: true,
+            },
+          });
     if (
       !category ||
       category.monthlyBudget === null ||
@@ -544,9 +553,16 @@ export class TransactionsService {
     const receiptUrl = sanitizeReceiptPath(userId, dto.receiptUrl);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const account = await tx.account.findFirst({
-        where: { id: dto.accountId, userId },
-      });
+      const [account, category] = await Promise.all([
+        tx.account.findFirst({
+          where: { id: dto.accountId, userId },
+        }),
+        dto.categoryId
+          ? tx.category.findFirst({
+              where: { id: dto.categoryId, userId },
+            })
+          : Promise.resolve(null),
+      ]);
 
       if (!account) {
         throw new NotFoundException('La cuenta seleccionada no existe.');
@@ -557,11 +573,7 @@ export class TransactionsService {
         );
       }
 
-      let categoryName: string | null = null;
       if (dto.categoryId) {
-        const category = await tx.category.findFirst({
-          where: { id: dto.categoryId, userId },
-        });
         if (!category) {
           throw new NotFoundException('La categoría seleccionada no existe.');
         }
@@ -572,7 +584,6 @@ export class TransactionsService {
             `La categoría "${category.name}" no corresponde a un ${dto.type === 'INCOME' ? 'ingreso' : 'gasto'}.`,
           );
         }
-        categoryName = category.name;
       }
 
       if (
@@ -585,63 +596,87 @@ export class TransactionsService {
         );
       }
 
-      const updatedAccount = await tx.account.update({
-        where: { id: account.id },
-        data: {
-          currentBalance:
-            dto.type === 'INCOME'
-              ? { increment: amount }
-              : { decrement: amount },
-        },
-      });
-
       const finalDescription =
         dto.description?.trim() ||
-        categoryName ||
+        category?.name ||
         (dto.type === 'INCOME' ? 'Ingreso' : 'Gasto');
 
-      const created = await tx.transaction.create({
-        data: {
-          userId,
-          type:
-            dto.type === 'INCOME'
-              ? TransactionType.INCOME
-              : TransactionType.EXPENSE,
-          scope: TransactionScope.PERSONAL,
-          amount,
-          currency: account.currency,
-          accountId: account.id,
-          categoryId: dto.categoryId ?? null,
-          description: finalDescription,
-          notes: dto.notes?.trim() || null,
-          receiptUrl,
-          date: dto.date ? new Date(dto.date) : new Date(),
-        },
-        include: {
-          account: { select: { id: true, name: true, currency: true, color: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-        },
-      });
+      const [updatedAccount, created] = await Promise.all([
+        tx.account.update({
+          where: { id: account.id },
+          data: {
+            currentBalance:
+              dto.type === 'INCOME'
+                ? { increment: amount }
+                : { decrement: amount },
+          },
+          select: { currentBalance: true },
+        }),
+        tx.transaction.create({
+          data: {
+            userId,
+            type:
+              dto.type === 'INCOME'
+                ? TransactionType.INCOME
+                : TransactionType.EXPENSE,
+            scope: TransactionScope.PERSONAL,
+            amount,
+            currency: account.currency,
+            accountId: account.id,
+            categoryId: dto.categoryId ?? null,
+            description: finalDescription,
+            notes: dto.notes?.trim() || null,
+            receiptUrl,
+            date: dto.date ? new Date(dto.date) : new Date(),
+          },
+        }),
+      ]);
 
       return {
         transaction: {
           ...created,
           amount: toNumber(created.amount),
+          account: {
+            id: account.id,
+            name: account.name,
+            currency: account.currency,
+            color: account.color,
+          },
+          category: category
+            ? {
+                id: category.id,
+                name: category.name,
+                color: category.color,
+                icon: category.icon,
+              }
+            : null,
         },
         accountBalance: toNumber(updatedAccount.currentBalance),
         currency: account.currency,
+        budgetCategory:
+          dto.type === 'EXPENSE' &&
+          category &&
+          category.monthlyBudget !== null &&
+          category.budgetCurrency === account.currency
+            ? {
+                id: category.id,
+                name: category.name,
+                monthlyBudget: category.monthlyBudget,
+                budgetCurrency: category.budgetCurrency,
+              }
+            : null,
       };
     }, TX_OPTIONS);
 
-    const budgetAlert =
-      dto.type === 'EXPENSE'
-        ? await this.evaluateCategoryBudgetAlert(
-            userId,
-            dto.categoryId ?? null,
-            result.currency,
-            timeZone,
-          )
-        : null;
+    const budgetAlert = result.budgetCategory
+      ? await this.evaluateCategoryBudgetAlert(
+          userId,
+          result.budgetCategory.id,
+          result.currency,
+          timeZone,
+          result.budgetCategory,
+        )
+      : null;
 
     return {
       transaction: result.transaction,
@@ -661,7 +696,7 @@ export class TransactionsService {
         ? sanitizeReceiptPath(userId, dto.receiptUrl)
         : undefined;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.transaction.findFirst({
         where: { id, userId },
       });
@@ -713,10 +748,23 @@ export class TransactionsService {
       const newCategoryId =
         dto.categoryId !== undefined ? dto.categoryId : existing.categoryId;
 
+      const accountIdsToFetch =
+        newAccountId === existing.accountId
+          ? [existing.accountId]
+          : [existing.accountId, newAccountId];
+
+      const [accountsFound, category] = await Promise.all([
+        tx.account.findMany({
+          where: { id: { in: accountIdsToFetch }, userId },
+        }),
+        newCategoryId
+          ? tx.category.findFirst({
+              where: { id: newCategoryId, userId },
+            })
+          : Promise.resolve(null),
+      ]);
+
       if (newCategoryId) {
-        const category = await tx.category.findFirst({
-          where: { id: newCategoryId, userId },
-        });
         if (!category) {
           throw new NotFoundException('La categoría seleccionada no existe.');
         }
@@ -731,9 +779,7 @@ export class TransactionsService {
         }
       }
 
-      const oldAccount = await tx.account.findFirst({
-        where: { id: existing.accountId, userId },
-      });
+      const oldAccount = accountsFound.find((a) => a.id === existing.accountId);
       if (!oldAccount) {
         throw new NotFoundException('Cuenta original no encontrada.');
       }
@@ -741,9 +787,7 @@ export class TransactionsService {
       const targetAccount =
         newAccountId === existing.accountId
           ? oldAccount
-          : await tx.account.findFirst({
-              where: { id: newAccountId, userId },
-            });
+          : accountsFound.find((a) => a.id === newAccountId);
 
       if (!targetAccount) {
         throw new NotFoundException('La cuenta destino no existe.');
@@ -800,14 +844,16 @@ export class TransactionsService {
           );
         }
 
-        await tx.account.update({
-          where: { id: oldAccount.id },
-          data: { currentBalance: oldProjected },
-        });
-        await tx.account.update({
-          where: { id: targetAccount.id },
-          data: { currentBalance: newProjected },
-        });
+        await Promise.all([
+          tx.account.update({
+            where: { id: oldAccount.id },
+            data: { currentBalance: oldProjected },
+          }),
+          tx.account.update({
+            where: { id: targetAccount.id },
+            data: { currentBalance: newProjected },
+          }),
+        ]);
       }
 
       const row = await tx.transaction.update({
@@ -829,30 +875,54 @@ export class TransactionsService {
             : {}),
           ...(dto.date !== undefined ? { date: new Date(dto.date) } : {}),
         },
-        include: {
-          account: { select: { id: true, name: true, currency: true, color: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-        },
       });
 
       return {
-        ...row,
-        amount: toNumber(row.amount),
+        updated: {
+          ...row,
+          amount: toNumber(row.amount),
+          account: {
+            id: targetAccount.id,
+            name: targetAccount.name,
+            currency: targetAccount.currency,
+            color: targetAccount.color,
+          },
+          category: category
+            ? {
+                id: category.id,
+                name: category.name,
+                color: category.color,
+                icon: category.icon,
+              }
+            : null,
+        },
+        budgetCategory:
+          newType === TransactionType.EXPENSE &&
+          category &&
+          category.monthlyBudget !== null &&
+          category.budgetCurrency === targetAccount.currency
+            ? {
+                id: category.id,
+                name: category.name,
+                monthlyBudget: category.monthlyBudget,
+                budgetCurrency: category.budgetCurrency,
+              }
+            : null,
       };
     }, TX_OPTIONS);
 
-    const budgetAlert =
-      updated.type === TransactionType.EXPENSE
-        ? await this.evaluateCategoryBudgetAlert(
-            userId,
-            updated.categoryId,
-            updated.currency,
-            timeZone,
-          )
-        : null;
+    const budgetAlert = result.budgetCategory
+      ? await this.evaluateCategoryBudgetAlert(
+          userId,
+          result.budgetCategory.id,
+          result.updated.currency,
+          timeZone,
+          result.budgetCategory,
+        )
+      : null;
 
     return {
-      ...updated,
+      ...result.updated,
       budgetAlert,
     };
   }

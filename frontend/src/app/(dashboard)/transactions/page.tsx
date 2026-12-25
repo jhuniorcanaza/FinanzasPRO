@@ -72,7 +72,7 @@ const SCOPE_OPTIONS: Array<{
 ];
 
 export default function TransactionsPage() {
-  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const defaultRange = useMemo(() => getDefaultCustomRange(), []);
   const [period, setPeriod] = useState<PeriodFilter>("today");
   const [customStart, setCustomStart] = useState(defaultRange.start);
@@ -259,6 +259,10 @@ export default function TransactionsPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadAll();
+  }, [dataVersion, loadAll]);
 
   async function handleDelete(tx: TransactionItem) {
     setBusyId(tx.id);

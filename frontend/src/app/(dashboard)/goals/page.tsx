@@ -66,7 +66,7 @@ const TRAFFIC_LIGHT = {
 };
 
 export default function GoalsPage() {
-  const { profile, privacyMode, refreshProfile, refreshShellStats } =
+  const { profile, privacyMode, refreshProfile, refreshShellStats, dataVersion } =
     useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [overview, setOverview] = useState<GoalsOverviewResponse | null>(() =>
@@ -134,6 +134,10 @@ export default function GoalsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
 
   async function handleTogglePause(goal: GoalItem) {
     setBusyId(goal.id);

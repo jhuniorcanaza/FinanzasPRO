@@ -71,7 +71,7 @@ const STATUS_BADGE: Record<
 };
 
 export default function ResalePage() {
-  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "ACTIVE" | ResaleStatus
   >("ALL");
@@ -131,6 +131,10 @@ export default function ResalePage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
 
   // Instant 0ms local filtering for status tabs & search (no extra roundtrips!)
   const filteredItems = useMemo(() => {

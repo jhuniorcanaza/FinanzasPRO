@@ -56,7 +56,7 @@ function defaultDateTimeInput(): string {
 
 export default function RemindersPage() {
   const router = useRouter();
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [data, setData] = useState<RemindersResponse | null>(() =>
     getCachedApi<RemindersResponse>("/reminders"),
   );
@@ -108,6 +108,10 @@ export default function RemindersPage() {
   useEffect(() => {
     loadReminders();
   }, [loadReminders]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadReminders();
+  }, [dataVersion, loadReminders]);
 
   async function requestNotificationPermission() {
     if (typeof window === "undefined" || !("Notification" in window)) {

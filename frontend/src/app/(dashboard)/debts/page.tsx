@@ -27,7 +27,7 @@ import type {
 } from "@/types/finance";
 
 export default function DebtsPage() {
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [currency, setCurrency] = useState<Currency>("BOB");
   const [filter, setFilter] = useState<"ALL" | "RECEIVABLE" | "PAYABLE" | "PAID">("ALL");
   const [data, setData] = useState<DebtsResponse | null>(() =>
@@ -92,6 +92,10 @@ export default function DebtsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
 
   function openCreateModal() {
     setEditingDebt(null);

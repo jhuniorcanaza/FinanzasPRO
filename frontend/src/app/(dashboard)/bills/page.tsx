@@ -48,7 +48,7 @@ function formatShortDate(iso: string): string {
 }
 
 export default function BillsPage() {
-  const { profile, privacyMode, refreshShellStats } = useUserProfile();
+  const { profile, privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [currency, setCurrency] = useState<Currency>(
     profile?.defaultCurrency ?? "BOB",
   );
@@ -118,6 +118,10 @@ export default function BillsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
 
   async function handleToggleActive(item: RecurringExpenseItem) {
     setBusyId(item.id);

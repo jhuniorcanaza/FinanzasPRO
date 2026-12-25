@@ -16,6 +16,7 @@ interface UserProfileContextValue {
   totalBalanceUsd: number;
   dueReminders: ReminderItem[];
   autoAlerts: AutoReminderAlert[];
+  dataVersion: number;
   refreshProfile: () => Promise<void>;
   refreshShellStats: () => Promise<void>;
 }
@@ -29,6 +30,7 @@ export const UserProfileContext = createContext<UserProfileContextValue>({
   totalBalanceUsd: 0,
   dueReminders: [],
   autoAlerts: [],
+  dataVersion: 0,
   refreshProfile: async () => {},
   refreshShellStats: async () => {},
 });

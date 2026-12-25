@@ -139,6 +139,7 @@ export default function DashboardLayout({
   const [categoriesCache, setCategoriesCache] = useState<CategoryItem[]>([]);
   const [dueReminders, setDueReminders] = useState<ReminderItem[]>([]);
   const [autoAlerts, setAutoAlerts] = useState<AutoReminderAlert[]>([]);
+  const [dataVersion, setDataVersion] = useState(0);
 
   // UI overlays
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -350,10 +351,8 @@ export default function DashboardLayout({
   async function openQuickTransaction() {
     try {
       const [accs, cats] = await Promise.all([
-        accountsCache ? Promise.resolve(accountsCache) : apiFetch<AccountsResponse>("/accounts"),
-        categoriesCache.length > 0
-          ? Promise.resolve(categoriesCache)
-          : apiFetch<CategoryItem[]>("/categories"),
+        apiFetch<AccountsResponse>("/accounts"),
+        apiFetch<CategoryItem[]>("/categories"),
       ]);
       setAccountsCache(accs);
       setCategoriesCache(cats);
@@ -371,10 +370,8 @@ export default function DashboardLayout({
     setAiOpen(true);
     try {
       const [accs, cats] = await Promise.all([
-        accountsCache ? Promise.resolve(accountsCache) : apiFetch<AccountsResponse>("/accounts"),
-        categoriesCache.length > 0
-          ? Promise.resolve(categoriesCache)
-          : apiFetch<CategoryItem[]>("/categories"),
+        apiFetch<AccountsResponse>("/accounts"),
+        apiFetch<CategoryItem[]>("/categories"),
       ]);
       setAccountsCache(accs);
       setCategoriesCache(cats);
@@ -385,6 +382,7 @@ export default function DashboardLayout({
     try {
       await apiFetch(`/reminders/${id}/acknowledge`, { method: "POST" });
       setDueReminders((prev) => prev.filter((r) => r.id !== id));
+      setDataVersion((v) => v + 1);
       showToast("Recordatorio marcado como visto.");
     } catch {}
   }
@@ -651,6 +649,7 @@ export default function DashboardLayout({
         totalBalanceUsd,
         dueReminders,
         autoAlerts,
+        dataVersion,
         refreshProfile,
         refreshShellStats,
       }}
@@ -916,7 +915,8 @@ export default function DashboardLayout({
           onClose={() => setAiOpen(false)}
           onActionSaved={(msg) => {
             showToast(msg);
-            refreshShellStats();
+            setDataVersion((v) => v + 1);
+            void refreshShellStats();
             router.refresh();
           }}
         />
@@ -930,7 +930,8 @@ export default function DashboardLayout({
           onClose={() => setQuickTxOpen(false)}
           onSaved={(msg) => {
             showToast(msg);
-            refreshShellStats();
+            setDataVersion((v) => v + 1);
+            void refreshShellStats();
             router.refresh();
           }}
         />

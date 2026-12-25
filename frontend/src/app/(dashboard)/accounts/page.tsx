@@ -38,7 +38,7 @@ import type {
 } from "@/types/finance";
 
 export default function AccountsPage() {
-  const { privacyMode, refreshShellStats } = useUserProfile();
+  const { privacyMode, refreshShellStats, dataVersion } = useUserProfile();
   const [includeArchived, setIncludeArchived] = useState(false);
   const [data, setData] = useState<AccountsResponse | null>(() =>
     getCachedApi<AccountsResponse>("/accounts?includeArchived=false"),
@@ -104,6 +104,10 @@ export default function AccountsPage() {
     loadData();
   }, [loadData, includeArchived]);
 
+  useEffect(() => {
+    if (dataVersion > 0) void loadData();
+  }, [dataVersion, loadData]);
+
   async function handleArchiveToggle(account: AccountItem) {
     setBusyId(account.id);
     setError(null);
@@ -115,7 +119,7 @@ export default function AccountsPage() {
           ? `Cuenta "${account.name}" restaurada.`
           : `Cuenta "${account.name}" archivada.`,
       );
-      await loadData();
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(
         err instanceof Error
@@ -134,7 +138,7 @@ export default function AccountsPage() {
       await apiFetch(`/accounts/${account.id}`, { method: "DELETE" });
       setConfirmDeleteId(null);
       showToast(`Cuenta "${account.name}" eliminada.`);
-      await loadData();
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "No se pudo eliminar la cuenta.",
@@ -153,7 +157,7 @@ export default function AccountsPage() {
       });
       setConfirmRevertId(null);
       showToast("Traspaso revertido y saldos restaurados correctamente.");
-      await loadData();
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(
         err instanceof Error

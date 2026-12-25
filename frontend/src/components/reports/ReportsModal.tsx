@@ -360,7 +360,7 @@ export function ReportsModal({
                   toggle: setIncludeTransactions,
                 },
                 {
-                  label: "Inventario, Lotes y Ventas",
+                  label: "Compra y Venta (Lotes y Ganancias)",
                   checked: includeInventory,
                   toggle: setIncludeInventory,
                 },

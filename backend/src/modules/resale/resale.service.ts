@@ -124,6 +124,30 @@ export class ResaleService {
         const sAlloc = toNumber(s.allocatedCost);
         const sProfit = toNumber(s.netProfit);
         const sCostBasis = round2(sAlloc + sDeliv);
+
+        const matchingSaleTxs = item.transactions.filter(
+          (tx) =>
+            tx.type === TransactionType.RESALE_SALE &&
+            (tx.resaleSaleId === s.id ||
+              (Boolean(s.saleTransactionId) && tx.id === s.saleTransactionId)),
+        );
+        const paymentSplits =
+          matchingSaleTxs.length > 0
+            ? matchingSaleTxs.map((tx) => ({
+                accountId: tx.account.id,
+                accountName: tx.account.name,
+                color: tx.account.color,
+                amount: toNumber(tx.amount),
+              }))
+            : [
+                {
+                  accountId: s.saleAccount.id,
+                  accountName: s.saleAccount.name,
+                  color: s.saleAccount.color,
+                  amount: sPrice,
+                },
+              ];
+
         return {
           id: s.id,
           quantity: s.quantity,
@@ -141,6 +165,7 @@ export class ResaleService {
           buyerName: s.buyerName,
           notes: s.notes,
           saleAccount: s.saleAccount,
+          paymentSplits,
           saleTransactionId: s.saleTransactionId,
           deliveryTransactionId: s.deliveryTransactionId,
         };
@@ -311,6 +336,7 @@ export class ResaleService {
           select: {
             id: true,
             resaleItemId: true,
+            resaleSaleId: true,
             type: true,
             amount: true,
             currency: true,
@@ -495,17 +521,45 @@ export class ResaleService {
     const initialExtras = dto.initialExtraCosts ?? [];
     const deductFromAccount = dto.deductFromAccount !== false;
 
-    if (deductFromAccount && !dto.purchaseAccountId) {
-      throw new BadRequestException('Selecciona la cuenta desde donde pagaste.');
+    // Normalize single vs. split purchase payments
+    const purchaseSplits: Array<{ accountId: string; amount: Prisma.Decimal }> =
+      [];
+    if (deductFromAccount) {
+      if (dto.paymentSplits && dto.paymentSplits.length > 0) {
+        const merged = new Map<string, Prisma.Decimal>();
+        for (const s of dto.paymentSplits) {
+          const dec = new Prisma.Decimal(s.amount);
+          const prev = merged.get(s.accountId) ?? new Prisma.Decimal(0);
+          merged.set(s.accountId, prev.add(dec));
+        }
+        let splitSum = new Prisma.Decimal(0);
+        for (const [accountId, amount] of merged.entries()) {
+          purchaseSplits.push({ accountId, amount });
+          splitSum = splitSum.add(amount);
+        }
+        if (splitSum.sub(purchasePrice).abs().gt(new Prisma.Decimal('0.01'))) {
+          throw new BadRequestException(
+            `La suma de los pagos divididos (${toNumber(splitSum)}) debe coincidir con el precio de compra (${toNumber(purchasePrice)}).`,
+          );
+        }
+      } else {
+        if (!dto.purchaseAccountId) {
+          throw new BadRequestException(
+            'Selecciona la cuenta desde donde pagaste.',
+          );
+        }
+        purchaseSplits.push({
+          accountId: dto.purchaseAccountId,
+          amount: purchasePrice,
+        });
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {
       const uniqueAccountIds = Array.from(
         new Set(
           [
-            ...(deductFromAccount && dto.purchaseAccountId
-              ? [dto.purchaseAccountId]
-              : []),
+            ...purchaseSplits.map((s) => s.accountId),
             ...initialExtras.map((e) => e.accountId),
           ].filter(Boolean),
         ),
@@ -519,28 +573,34 @@ export class ResaleService {
           : [];
 
       const accountMap = new Map(accounts.map((a) => [a.id, a]));
-      const purchaseAccount =
-        deductFromAccount && dto.purchaseAccountId
-          ? accountMap.get(dto.purchaseAccountId)
-          : undefined;
+      let itemCurrency: Currency = dto.currency ?? Currency.BOB;
 
       if (deductFromAccount) {
-        if (!purchaseAccount) {
-          throw new NotFoundException('La cuenta de compra no existe.');
-        }
-        if (purchaseAccount.isArchived) {
-          throw new BadRequestException(
-            `La cuenta "${purchaseAccount.name}" está archivada.`,
-          );
+        for (let idx = 0; idx < purchaseSplits.length; idx += 1) {
+          const split = purchaseSplits[idx];
+          const acc = accountMap.get(split.accountId);
+          if (!acc) {
+            throw new NotFoundException('Una de las cuentas de compra no existe.');
+          }
+          if (acc.isArchived) {
+            throw new BadRequestException(
+              `La cuenta "${acc.name}" está archivada.`,
+            );
+          }
+          if (idx === 0) {
+            itemCurrency = acc.currency;
+          } else if (acc.currency !== itemCurrency) {
+            throw new BadRequestException(
+              `No puedes mezclar monedas distintas en un pago dividido ("${acc.name}" está en ${acc.currency} y la compra está en ${itemCurrency}).`,
+            );
+          }
         }
       }
 
-      const itemCurrency =
-        purchaseAccount?.currency ?? dto.currency ?? Currency.BOB;
-
       const debitByAccount = new Map<string, Prisma.Decimal>();
-      if (deductFromAccount && purchaseAccount) {
-        debitByAccount.set(purchaseAccount.id, purchasePrice);
+      for (const split of purchaseSplits) {
+        const prev = debitByAccount.get(split.accountId) ?? new Prisma.Decimal(0);
+        debitByAccount.set(split.accountId, prev.add(split.amount));
       }
 
       let extraCostsTotal = new Prisma.Decimal(0);
@@ -605,22 +665,32 @@ export class ResaleService {
         },
       });
 
-      if (deductFromAccount && purchaseAccount) {
+      if (deductFromAccount && purchaseSplits.length > 0) {
         const qtySuffix = quantity > 1 ? ` (${quantity} unid.)` : '';
-        await tx.transaction.create({
-          data: {
-            userId,
-            type: TransactionType.RESALE_PURCHASE,
-            scope: TransactionScope.RESALE,
-            amount: purchasePrice,
-            currency: itemCurrency,
-            accountId: purchaseAccount.id,
-            resaleItemId: item.id,
-            description: `Compra inventario: ${cleanName}${qtySuffix}`,
-            notes: dto.source?.trim() || null,
-            date: purchaseDate,
-          },
-        });
+        const isSplit = purchaseSplits.length > 1;
+        for (const split of purchaseSplits) {
+          const splitNote = [
+            isSplit ? `Pago dividido (${purchaseSplits.length} cuentas)` : null,
+            dto.source?.trim() || null,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+          await tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.RESALE_PURCHASE,
+              scope: TransactionScope.RESALE,
+              amount: split.amount,
+              currency: itemCurrency,
+              accountId: split.accountId,
+              resaleItemId: item.id,
+              description: `Compra: ${cleanName}${qtySuffix}`,
+              notes: splitNote || null,
+              date: purchaseDate,
+            },
+          });
+        }
       }
 
       for (const extra of initialExtras) {
@@ -870,10 +940,41 @@ export class ResaleService {
     const salePrice = new Prisma.Decimal(dto.salePrice);
     const saleDate = dto.saleDate ? new Date(dto.saleDate) : new Date();
 
+    // Normalize single vs. split sale receipts
+    const saleSplits: Array<{ accountId: string; amount: Prisma.Decimal }> = [];
+    if (dto.paymentSplits && dto.paymentSplits.length > 0) {
+      const merged = new Map<string, Prisma.Decimal>();
+      for (const s of dto.paymentSplits) {
+        const dec = new Prisma.Decimal(s.amount);
+        const prev = merged.get(s.accountId) ?? new Prisma.Decimal(0);
+        merged.set(s.accountId, prev.add(dec));
+      }
+      let splitSum = new Prisma.Decimal(0);
+      for (const [accountId, amount] of merged.entries()) {
+        saleSplits.push({ accountId, amount });
+        splitSum = splitSum.add(amount);
+      }
+      if (splitSum.sub(salePrice).abs().gt(new Prisma.Decimal('0.01'))) {
+        throw new BadRequestException(
+          `La suma del cobro dividido (${toNumber(splitSum)}) debe coincidir con el precio de venta (${toNumber(salePrice)}).`,
+        );
+      }
+      saleSplits.sort((a, b) => Number(b.amount.sub(a.amount)));
+    } else {
+      if (!dto.saleAccountId) {
+        throw new BadRequestException(
+          'Selecciona la cuenta donde entró el pago.',
+        );
+      }
+      saleSplits.push({ accountId: dto.saleAccountId, amount: salePrice });
+    }
+
+    const primarySaleAccountId = saleSplits[0].accountId;
+
     return this.prisma.$transaction(async (tx) => {
       const neededAccIds = Array.from(
         new Set([
-          dto.saleAccountId,
+          ...saleSplits.map((s) => s.accountId),
           ...(dto.deliveryCost ? [dto.deliveryCost.accountId] : []),
         ]),
       );
@@ -917,27 +1018,34 @@ export class ResaleService {
         );
       }
 
-      const saleAccount = accMap.get(dto.saleAccountId);
-      if (!saleAccount) {
-        throw new NotFoundException('La cuenta donde entra el pago no existe.');
-      }
-      if (saleAccount.isArchived) {
-        throw new BadRequestException('No puedes cobrar en una cuenta archivada.');
-      }
-      if (saleAccount.currency !== item.currency) {
-        throw new BadRequestException(
-          `El producto se compró en ${item.currency}, pero "${saleAccount.name}" está en ${saleAccount.currency}.`,
-        );
+      // Validate all sale split accounts
+      for (const split of saleSplits) {
+        const saleAccount = accMap.get(split.accountId);
+        if (!saleAccount) {
+          throw new NotFoundException(
+            'Una de las cuentas donde entra el pago no existe.',
+          );
+        }
+        if (saleAccount.isArchived) {
+          throw new BadRequestException(
+            `No puedes cobrar en la cuenta archivada "${saleAccount.name}".`,
+          );
+        }
+        if (saleAccount.currency !== item.currency) {
+          throw new BadRequestException(
+            `El producto está en ${item.currency}, pero "${saleAccount.name}" está en ${saleAccount.currency}. Usa cuentas de la misma moneda.`,
+          );
+        }
       }
 
       let deliveryAmount = new Prisma.Decimal(0);
-      let deliveryTxId: string | null = null;
-
       if (dto.deliveryCost) {
         deliveryAmount = new Prisma.Decimal(dto.deliveryCost.amount);
         const deliveryAcc = accMap.get(dto.deliveryCost.accountId);
         if (!deliveryAcc) {
-          throw new NotFoundException('La cuenta del gasto de entrega no existe.');
+          throw new NotFoundException(
+            'La cuenta del gasto de entrega no existe.',
+          );
         }
         if (deliveryAcc.isArchived) {
           throw new BadRequestException(
@@ -949,187 +1057,138 @@ export class ResaleService {
             `La cuenta del gasto de entrega debe estar en ${item.currency}.`,
           );
         }
+      }
 
-        const effectiveBalance =
-          deliveryAcc.id === saleAccount.id
-            ? deliveryAcc.currentBalance.add(salePrice)
-            : deliveryAcc.currentBalance;
+      // Compute single atomic net balance delta per account
+      const netDeltaByAccount = new Map<string, Prisma.Decimal>();
+      for (const split of saleSplits) {
+        const prev =
+          netDeltaByAccount.get(split.accountId) ?? new Prisma.Decimal(0);
+        netDeltaByAccount.set(split.accountId, prev.add(split.amount));
+      }
+      if (dto.deliveryCost && deliveryAmount.gt(0)) {
+        const prev =
+          netDeltaByAccount.get(dto.deliveryCost.accountId) ??
+          new Prisma.Decimal(0);
+        netDeltaByAccount.set(
+          dto.deliveryCost.accountId,
+          prev.sub(deliveryAmount),
+        );
+      }
 
-        if (
-          deliveryAcc.type !== AccountType.CREDIT_CARD &&
-          effectiveBalance.lt(deliveryAmount)
-        ) {
-          throw new BadRequestException(
-            `Saldo insuficiente en "${deliveryAcc.name}" para el costo de entrega.`,
-          );
+      for (const [accId, netDelta] of netDeltaByAccount.entries()) {
+        if (netDelta.lt(0)) {
+          const acc = accMap.get(accId)!;
+          const projected = acc.currentBalance.add(netDelta);
+          if (acc.type !== AccountType.CREDIT_CARD && projected.lt(0)) {
+            throw new BadRequestException(
+              `Saldo insuficiente en "${acc.name}" para cubrir el costo de entrega.`,
+            );
+          }
         }
+      }
 
-        if (deliveryAcc.id === saleAccount.id) {
-          // Single atomic net balance update when sale & delivery use the same account
-          await tx.account.update({
-            where: { id: saleAccount.id },
-            data: { currentBalance: { increment: salePrice.sub(deliveryAmount) } },
-          });
-        } else {
-          await Promise.all([
-            tx.account.update({
-              where: { id: deliveryAcc.id },
-              data: { currentBalance: { decrement: deliveryAmount } },
-            }),
-            tx.account.update({
-              where: { id: saleAccount.id },
-              data: { currentBalance: { increment: salePrice } },
-            }),
-          ]);
-        }
+      for (const [accId, netDelta] of netDeltaByAccount.entries()) {
+        if (netDelta.eq(0)) continue;
+        await tx.account.update({
+          where: { id: accId },
+          data: { currentBalance: { increment: netDelta } },
+        });
+      }
 
-        const qtyTag = totalQty > 1 ? ` (${qtyToSell}x)` : '';
-        const [deliveryTx, saleTx] = await Promise.all([
-          tx.transaction.create({
-            data: {
-              userId,
-              type: TransactionType.RESALE_EXTRA_COST,
-              scope: TransactionScope.RESALE,
-              amount: deliveryAmount,
-              currency: item.currency,
-              accountId: deliveryAcc.id,
-              resaleItemId: item.id,
-              description: `${dto.deliveryCost.description?.trim() || 'Pasajes entrega'} (${item.name})`,
-              date: saleDate,
-            },
-          }),
-          tx.transaction.create({
-            data: {
-              userId,
-              type: TransactionType.RESALE_SALE,
-              scope: TransactionScope.RESALE,
-              amount: salePrice,
-              currency: item.currency,
-              accountId: saleAccount.id,
-              resaleItemId: item.id,
-              description: `Venta inventario: ${item.name}${qtyTag}`,
-              notes:
-                [
-                  dto.buyerName?.trim()
-                    ? `Comprador: ${dto.buyerName.trim()}`
-                    : null,
-                  dto.notes?.trim() || null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || null,
-              date: saleDate,
-            },
-          }),
-        ]);
-        deliveryTxId = deliveryTx.id;
+      const qtyTag = totalQty > 1 ? ` (${qtyToSell}x)` : '';
+      const prevDeliveryCosts = round2(
+        item.sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
+      );
+      const lotExtraCosts = round2(
+        Math.max(0, toNumber(item.extraCostsTotal) - prevDeliveryCosts),
+      );
+      const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
+      const prevAllocated = round2(
+        item.sales.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
+      );
+      const allocatedCost =
+        alreadySold + qtyToSell >= totalQty
+          ? round2(Math.max(0, lotBaseCost - prevAllocated))
+          : round2((lotBaseCost * qtyToSell) / totalQty);
+      const netProfit = round2(
+        toNumber(salePrice) - toNumber(deliveryAmount) - allocatedCost,
+      );
 
-        // Pre-compute exact allocatedCost & netProfit to avoid extra update query
-        const prevDeliveryCosts = round2(
-          item.sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
-        );
-        const lotExtraCosts = round2(
-          Math.max(0, toNumber(item.extraCostsTotal) - prevDeliveryCosts),
-        );
-        const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
-        const prevAllocated = round2(
-          item.sales.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
-        );
-        const allocatedCost =
-          alreadySold + qtyToSell >= totalQty
-            ? round2(Math.max(0, lotBaseCost - prevAllocated))
-            : round2((lotBaseCost * qtyToSell) / totalQty);
-        const netProfit = round2(
-          toNumber(salePrice) - toNumber(deliveryAmount) - allocatedCost,
-        );
-
-        await Promise.all([
-          tx.resaleItem.update({
-            where: { id: item.id },
-            data: { extraCostsTotal: { increment: deliveryAmount } },
-          }),
-          tx.resaleSale.create({
-            data: {
-              userId,
-              resaleItemId: item.id,
-              quantity: qtyToSell,
-              salePrice,
-              deliveryCost: deliveryAmount,
-              allocatedCost: new Prisma.Decimal(allocatedCost),
-              netProfit: new Prisma.Decimal(netProfit),
-              currency: item.currency,
-              saleAccountId: saleAccount.id,
-              saleTransactionId: saleTx.id,
-              deliveryTransactionId: deliveryTxId,
-              buyerName: dto.buyerName?.trim() || null,
-              notes: dto.notes?.trim() || null,
-              saleDate,
-            },
-          }),
-        ]);
-      } else {
-        const qtyTag = totalQty > 1 ? ` (${qtyToSell}x)` : '';
-        const prevDeliveryCosts = round2(
-          item.sales.reduce((sum, s) => sum + toNumber(s.deliveryCost), 0),
-        );
-        const lotExtraCosts = round2(
-          Math.max(0, toNumber(item.extraCostsTotal) - prevDeliveryCosts),
-        );
-        const lotBaseCost = round2(toNumber(item.purchasePrice) + lotExtraCosts);
-        const prevAllocated = round2(
-          item.sales.reduce((sum, s) => sum + toNumber(s.allocatedCost), 0),
-        );
-        const allocatedCost =
-          alreadySold + qtyToSell >= totalQty
-            ? round2(Math.max(0, lotBaseCost - prevAllocated))
-            : round2((lotBaseCost * qtyToSell) / totalQty);
-        const netProfit = round2(toNumber(salePrice) - allocatedCost);
-
-        const [, saleTx] = await Promise.all([
-          tx.account.update({
-            where: { id: saleAccount.id },
-            data: { currentBalance: { increment: salePrice } },
-          }),
-          tx.transaction.create({
-            data: {
-              userId,
-              type: TransactionType.RESALE_SALE,
-              scope: TransactionScope.RESALE,
-              amount: salePrice,
-              currency: item.currency,
-              accountId: saleAccount.id,
-              resaleItemId: item.id,
-              description: `Venta inventario: ${item.name}${qtyTag}`,
-              notes:
-                [
-                  dto.buyerName?.trim()
-                    ? `Comprador: ${dto.buyerName.trim()}`
-                    : null,
-                  dto.notes?.trim() || null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || null,
-              date: saleDate,
-            },
-          }),
-        ]);
-
-        await tx.resaleSale.create({
+      let deliveryTxId: string | null = null;
+      if (dto.deliveryCost && deliveryAmount.gt(0)) {
+        const deliveryTx = await tx.transaction.create({
           data: {
             userId,
-            resaleItemId: item.id,
-            quantity: qtyToSell,
-            salePrice,
-            deliveryCost: new Prisma.Decimal(0),
-            allocatedCost: new Prisma.Decimal(allocatedCost),
-            netProfit: new Prisma.Decimal(netProfit),
+            type: TransactionType.RESALE_EXTRA_COST,
+            scope: TransactionScope.RESALE,
+            amount: deliveryAmount,
             currency: item.currency,
-            saleAccountId: saleAccount.id,
-            saleTransactionId: saleTx.id,
-            deliveryTransactionId: null,
-            buyerName: dto.buyerName?.trim() || null,
-            notes: dto.notes?.trim() || null,
-            saleDate,
+            accountId: dto.deliveryCost.accountId,
+            resaleItemId: item.id,
+            description: `${dto.deliveryCost.description?.trim() || 'Pasajes entrega'} (${item.name})`,
+            date: saleDate,
           },
+        });
+        deliveryTxId = deliveryTx.id;
+        await tx.resaleItem.update({
+          where: { id: item.id },
+          data: { extraCostsTotal: { increment: deliveryAmount } },
+        });
+      }
+
+      // Create ResaleSale first so every split RESALE_SALE transaction links via resaleSaleId
+      const createdSale = await tx.resaleSale.create({
+        data: {
+          userId,
+          resaleItemId: item.id,
+          quantity: qtyToSell,
+          salePrice,
+          deliveryCost: deliveryAmount,
+          allocatedCost: new Prisma.Decimal(allocatedCost),
+          netProfit: new Prisma.Decimal(netProfit),
+          currency: item.currency,
+          saleAccountId: primarySaleAccountId,
+          saleTransactionId: null,
+          deliveryTransactionId: deliveryTxId,
+          buyerName: dto.buyerName?.trim() || null,
+          notes: dto.notes?.trim() || null,
+          saleDate,
+        },
+      });
+
+      const isSplitSale = saleSplits.length > 1;
+      const baseNoteParts = [
+        isSplitSale ? `Cobro dividido (${saleSplits.length} cuentas)` : null,
+        dto.buyerName?.trim() ? `Comprador: ${dto.buyerName.trim()}` : null,
+        dto.notes?.trim() || null,
+      ].filter(Boolean);
+
+      let primarySaleTxId: string | null = null;
+      for (let i = 0; i < saleSplits.length; i += 1) {
+        const split = saleSplits[i];
+        const saleTx = await tx.transaction.create({
+          data: {
+            userId,
+            type: TransactionType.RESALE_SALE,
+            scope: TransactionScope.RESALE,
+            amount: split.amount,
+            currency: item.currency,
+            accountId: split.accountId,
+            resaleItemId: item.id,
+            resaleSaleId: createdSale.id,
+            description: `Venta: ${item.name}${qtyTag}`,
+            notes: baseNoteParts.join(' · ') || null,
+            date: saleDate,
+          },
+        });
+        if (i === 0) primarySaleTxId = saleTx.id;
+      }
+
+      if (primarySaleTxId) {
+        await tx.resaleSale.update({
+          where: { id: createdSale.id },
+          data: { saleTransactionId: primarySaleTxId },
         });
       }
 
@@ -1154,17 +1213,24 @@ export class ResaleService {
         throw new NotFoundException('Registro de venta no encontrado.');
       }
 
+      // Fetch ALL sale receipt transactions linked to this sale (single or split)
+      const linkedSaleTxs = await tx.transaction.findMany({
+        where: {
+          userId,
+          type: TransactionType.RESALE_SALE,
+          OR: [
+            { resaleSaleId: sale.id },
+            ...(sale.saleTransactionId ? [{ id: sale.saleTransactionId }] : []),
+          ],
+        },
+      });
+
       // Calculate exact net account deltas before mutating
       const deltaByAccount = new Map<string, Prisma.Decimal>();
 
-      if (sale.saleTransactionId) {
-        const saleTx = await tx.transaction.findFirst({
-          where: { id: sale.saleTransactionId, userId },
-        });
-        if (saleTx) {
-          const prev = deltaByAccount.get(saleTx.accountId) ?? new Prisma.Decimal(0);
-          deltaByAccount.set(saleTx.accountId, prev.sub(saleTx.amount));
-        }
+      for (const saleTx of linkedSaleTxs) {
+        const prev = deltaByAccount.get(saleTx.accountId) ?? new Prisma.Decimal(0);
+        deltaByAccount.set(saleTx.accountId, prev.sub(saleTx.amount));
       }
 
       let deliveryTxToDelete: { id: string; amount: Prisma.Decimal } | null = null;
@@ -1179,7 +1245,7 @@ export class ResaleService {
         }
       }
 
-      // Check sufficient balances
+      // Check sufficient balances across ALL involved accounts
       for (const [accId, delta] of deltaByAccount.entries()) {
         const acc = await tx.account.findFirst({ where: { id: accId, userId } });
         if (!acc) continue;
@@ -1195,13 +1261,13 @@ export class ResaleService {
         });
       }
 
-      // Delete the ResaleSale first, then linked transactions
+      // Delete the ResaleSale first, then ALL linked sale & delivery transactions
       await tx.resaleSale.delete({ where: { id: sale.id } });
 
-      if (sale.saleTransactionId) {
-        await tx.transaction
-          .delete({ where: { id: sale.saleTransactionId } })
-          .catch(() => {});
+      if (linkedSaleTxs.length > 0) {
+        await tx.transaction.deleteMany({
+          where: { id: { in: linkedSaleTxs.map((t) => t.id) }, userId },
+        });
       }
 
       if (deliveryTxToDelete) {

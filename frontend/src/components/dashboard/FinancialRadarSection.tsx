@@ -672,7 +672,7 @@ export function FinancialRadarSection({
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400">
                 <Package className="h-4 w-4 text-amber-400" />
-                Inventario y Ventas
+                Compra y Venta
               </span>
               <span className="text-[11px] font-semibold text-amber-300">
                 {resaleData?.summary.activeItemsCount ?? 0} en stock

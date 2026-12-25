@@ -50,9 +50,9 @@ const TX_TYPE_LABELS: Record<string, string> = {
   INCOME: "Ingreso",
   EXPENSE: "Gasto",
   TRANSFER: "Traspaso",
-  RESALE_PURCHASE: "Compra Inventario",
-  RESALE_EXTRA_COST: "Costo Extra Inv.",
-  RESALE_SALE: "Venta Inventario",
+  RESALE_PURCHASE: "Compra (Negocio)",
+  RESALE_EXTRA_COST: "Costo Extra Negocio",
+  RESALE_SALE: "Venta (Negocio)",
   GOAL_CONTRIBUTION: "Aporte Meta",
   GOAL_WITHDRAWAL: "Retiro Meta",
   ADJUSTMENT: "Ajuste de Saldo",
@@ -60,7 +60,7 @@ const TX_TYPE_LABELS: Record<string, string> = {
 
 const SCOPE_LABELS: Record<string, string> = {
   PERSONAL: "Personal",
-  RESALE: "Inventario",
+  RESALE: "Compra y Venta",
   TRANSFER: "Traspaso",
   ADJUSTMENT: "Ajuste de saldo",
 };
@@ -1446,7 +1446,7 @@ function buildInventorySheets(
   wb: ExcelJS.Workbook,
   items: ResaleItem[],
   subtitle: string,
-  sheetName = "Inventario y Ventas",
+  sheetName = "Compra y Venta",
 ) {
   const wsInv = wb.addWorksheet(sheetName);
   configurePrintLandscape(wsInv);
@@ -1860,7 +1860,7 @@ export async function exportFullExcelReport(
 
   // SHEET 3 (+ 3b): INVENTARIO Y VENTAS (+ VENTAS DETALLADAS)
   if (data.sections.inventory && data.resaleItems.length > 0) {
-    buildInventorySheets(wb, data.resaleItems, baseSubtitle, "Inventario y Ventas");
+    buildInventorySheets(wb, data.resaleItems, baseSubtitle, "Compra y Venta");
   }
 
   // SHEET 4: OBJETIVOS

@@ -67,7 +67,7 @@ const SCOPE_OPTIONS: Array<{
 }> = [
   { value: "ALL", label: "Todos" },
   { value: "PERSONAL", label: "Personal" },
-  { value: "RESALE", label: "Inventario" },
+  { value: "RESALE", label: "Compra y Venta" },
   { value: "ADJUSTMENT", label: "Ajustes" },
 ];
 

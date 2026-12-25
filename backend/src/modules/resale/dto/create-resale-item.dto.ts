@@ -22,6 +22,21 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+export class PaymentSplitDto {
+  @ApiProperty({ description: 'UUID de la cuenta usada en este pago parcial' })
+  @IsUUID('4', { message: 'Cuenta inválida en el pago dividido.' })
+  accountId: string;
+
+  @ApiProperty({ example: 500 })
+  @Type(() => Number)
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'El monto del pago dividido debe ser válido.' },
+  )
+  @Min(0.01, { message: 'Cada parte del pago debe ser mayor a 0.' })
+  amount: number;
+}
+
 export class InitialExtraCostDto {
   @ApiProperty({ example: 'Pasajes recogida' })
   @IsString()
@@ -118,9 +133,24 @@ export class CreateResaleItemDto {
   currency?: Currency;
 
   @ApiPropertyOptional({ description: 'UUID de la cuenta con la que pagaste el equipo (ej. BCP)' })
-  @ValidateIf((obj) => obj.deductFromAccount !== false)
+  @ValidateIf(
+    (obj) =>
+      obj.deductFromAccount !== false &&
+      (!Array.isArray(obj.paymentSplits) || obj.paymentSplits.length === 0),
+  )
   @IsUUID('4', { message: 'Selecciona la cuenta de pago.' })
   purchaseAccountId?: string;
+
+  @ApiPropertyOptional({
+    type: [PaymentSplitDto],
+    description:
+      'Opcional: divide el pago de la compra entre 2 o más cuentas de la misma moneda (ej. parte Efectivo + parte BCP/QR).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PaymentSplitDto)
+  paymentSplits?: PaymentSplitDto[];
 
   @ApiPropertyOptional()
   @IsOptional()

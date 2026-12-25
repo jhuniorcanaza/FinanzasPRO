@@ -215,6 +215,7 @@ model Transaction {
   destinationAccountId String?          @map("destination_account_id") @db.Uuid
   categoryId           String?          @map("category_id") @db.Uuid
   resaleItemId         String?          @map("resale_item_id") @db.Uuid
+  resaleSaleId         String?          @map("resale_sale_id") @db.Uuid
   goalId               String?          @map("goal_id") @db.Uuid
   description          String
   notes                String?
@@ -227,8 +228,9 @@ model Transaction {
   account            Account     @relation("OriginAccount", fields: [accountId], references: [id], onDelete: Restrict)
   destinationAccount Account?    @relation("DestinationAccount", fields: [destinationAccountId], references: [id], onDelete: Restrict)
   category           Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  resaleItem         ResaleItem? @relation(fields: [resaleItemId], references: [id], onDelete: SetNull)
-  goal               Goal?       @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  resaleItem            ResaleItem?  @relation(fields: [resaleItemId], references: [id], onDelete: SetNull)
+  resaleSale            ResaleSale?  @relation("SaleLinkedTransactions", fields: [resaleSaleId], references: [id], onDelete: SetNull)
+  goal                  Goal?        @relation(fields: [goalId], references: [id], onDelete: SetNull)
   resaleSalesAsSale     ResaleSale[] @relation("SaleTransaction")
   resaleSalesAsDelivery ResaleSale[] @relation("DeliveryTransaction")
 
@@ -238,6 +240,7 @@ model Transaction {
   @@index([destinationAccountId])
   @@index([categoryId])
   @@index([resaleItemId])
+  @@index([resaleSaleId])
   @@index([goalId])
   @@map("transactions")
 }
@@ -299,8 +302,9 @@ model ResaleSale {
   user                UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
   resaleItem          ResaleItem   @relation(fields: [resaleItemId], references: [id], onDelete: Cascade)
   saleAccount         Account      @relation(fields: [saleAccountId], references: [id], onDelete: Restrict)
-  saleTransaction     Transaction? @relation("SaleTransaction", fields: [saleTransactionId], references: [id], onDelete: SetNull)
-  deliveryTransaction Transaction? @relation("DeliveryTransaction", fields: [deliveryTransactionId], references: [id], onDelete: SetNull)
+  saleTransaction     Transaction?  @relation("SaleTransaction", fields: [saleTransactionId], references: [id], onDelete: SetNull)
+  deliveryTransaction Transaction?  @relation("DeliveryTransaction", fields: [deliveryTransactionId], references: [id], onDelete: SetNull)
+  linkedTransactions  Transaction[] @relation("SaleLinkedTransactions")
 
   @@index([userId, saleDate(sort: Desc)])
   @@index([resaleItemId])

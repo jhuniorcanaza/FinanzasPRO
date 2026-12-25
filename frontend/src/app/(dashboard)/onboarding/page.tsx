@@ -445,11 +445,11 @@ export default function OnboardingPage() {
               >
                 <Package className="mb-2.5 h-5 w-5 text-emerald-400" />
                 <p className="text-sm font-bold text-white">
-                  Finanzas + Inventario y Ventas
+                  Finanzas + Compra y Venta
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Todo lo anterior + compra/venta de productos con fotos y
-                  ganancia neta.
+                  Todo lo anterior + compras por oportunidad o lotes (Marketplace,
+                  TikTok, ferias), pagos divididos y ganancia neta real.
                 </p>
               </button>
             </div>

@@ -312,7 +312,7 @@ export default function DashboardPage() {
         <div className="rounded-xl border border-slate-800 bg-[#121826] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span>
-              {resaleEnabled ? "Ganancia Inventario (Mes)" : "Balance del Mes"}
+              {resaleEnabled ? "Ganancia Compra y Venta (Mes)" : "Balance del Mes"}
             </span>
             <Briefcase className="h-4 w-4 text-amber-400" />
           </div>

@@ -55,7 +55,7 @@ export function ResaleDetailModal({
         method: "DELETE",
       });
       onUpdated(
-        `Venta de ${qty}x "${item.name}" revertida; regresó al stock y se ajustó la cuenta.`,
+        `Venta de ${qty}x "${item.name}" revertida; regresó al stock y se ajustaron tus cuentas.`,
       );
       onClose();
     } catch (err) {
@@ -254,9 +254,29 @@ export function ResaleDetailModal({
                         )}
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-400">
-                        <span style={{ color: sale.saleAccount.color }}>
-                          {sale.saleAccount.name}
-                        </span>
+                        {sale.paymentSplits && sale.paymentSplits.length > 1 ? (
+                          <span className="inline-flex flex-wrap items-center gap-1">
+                            {sale.paymentSplits.map((sp, spIdx) => (
+                              <span key={`${sp.accountId}-${spIdx}`}>
+                                {spIdx > 0 && " + "}
+                                <span style={{ color: sp.color }}>
+                                  {sp.accountName}
+                                </span>{" "}
+                                (
+                                {formatMoney(
+                                  sp.amount,
+                                  sale.currency,
+                                  privacyMode,
+                                )}
+                                )
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          <span style={{ color: sale.saleAccount.color }}>
+                            {sale.saleAccount.name}
+                          </span>
+                        )}
                         {sale.buyerName ? ` · Compró: ${sale.buyerName}` : ""} ·{" "}
                         {formatDateTime(sale.saleDate)}
                         {sale.deliveryCost > 0

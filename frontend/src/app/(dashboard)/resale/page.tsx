@@ -203,12 +203,11 @@ export default function ResalePage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Inventario y Ventas
+            Compra y Venta
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Registra los productos que compras para vender, suma costos extra
-            (envíos, pasajes, arreglos) desde cualquier cuenta y calcula tu
-            ganancia neta real.
+            Registra equipos o lotes que compras para vender, divide pagos entre
+            efectivo y QR, suma costos extra y calcula tu ganancia neta real.
           </p>
         </div>
 

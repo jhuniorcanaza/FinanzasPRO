@@ -1,7 +1,15 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { TrendingUp, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Plus,
+  Sparkles,
+  Split,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
 import type { AccountItem, ResaleItem } from "@/types/finance";
@@ -11,6 +19,12 @@ interface SellItemModalProps {
   accounts: AccountItem[];
   onClose: () => void;
   onSold: (message: string) => void;
+}
+
+interface SaleSplitDraft {
+  id: string;
+  accountId: string;
+  amount: string;
 }
 
 export function SellItemModal({
@@ -27,9 +41,20 @@ export function SellItemModal({
     [accounts, item],
   );
 
+  const businessAccount = useMemo(
+    () => matchingAccounts.find((a) => a.isBusinessCapital) ?? null,
+    [matchingAccounts],
+  );
+  const personalAccount = useMemo(
+    () => matchingAccounts.find((a) => !a.isBusinessCapital) ?? null,
+    [matchingAccounts],
+  );
+
   const [sellQuantity, setSellQuantity] = useState("1");
   const [salePrice, setSalePrice] = useState("");
   const [saleAccountId, setSaleAccountId] = useState("");
+  const [splitSale, setSplitSale] = useState(false);
+  const [saleSplits, setSaleSplits] = useState<SaleSplitDraft[]>([]);
   const [buyerName, setBuyerName] = useState("");
   const [notes, setNotes] = useState("");
   const [saleDateValue, setSaleDateValue] = useState("");
@@ -45,22 +70,22 @@ export function SellItemModal({
     setError(null);
     setSellQuantity("1");
     setSalePrice("");
+    setSplitSale(false);
+    setSaleSplits([]);
     setBuyerName("");
     setNotes("");
     setSaleDateValue(toLocalDateTimeInput());
     setIncludeDelivery(false);
     setDeliveryAmount("");
     setDeliveryDesc("Pasajes entrega");
-    setSaleAccountId(matchingAccounts[0]?.id ?? "");
+    setSaleAccountId(businessAccount?.id ?? matchingAccounts[0]?.id ?? "");
     const cashAcc =
       matchingAccounts.find((a) => a.type === "CASH") ?? matchingAccounts[0];
     setDeliveryAccountId(cashAcc?.id ?? "");
-  }, [item, matchingAccounts]);
+  }, [item, matchingAccounts, businessAccount]);
 
-  if (!item) return null;
-
-  const isMultiUnit = item.quantity > 1;
-  const maxQty = Math.max(1, item.remainingQuantity || 1);
+  const isMultiUnit = Boolean(item && item.quantity > 1);
+  const maxQty = Math.max(1, item?.remainingQuantity || 1);
   const qtyToSell = Math.min(
     maxQty,
     Math.max(1, Math.floor(Number(sellQuantity) || 1)),
@@ -72,10 +97,11 @@ export function SellItemModal({
     Number.isFinite(numDelivery) && numDelivery > 0 ? numDelivery : 0;
 
   // Exact allocated cost basis matching backend zero-drift math
-  const allocatedCostForThisSale =
-    qtyToSell >= maxQty
+  const allocatedCostForThisSale = item
+    ? qtyToSell >= maxQty
       ? item.remainingCapitalInStock
-      : Number(((item.lotBaseCost * qtyToSell) / item.quantity).toFixed(2));
+      : Number(((item.lotBaseCost * qtyToSell) / item.quantity).toFixed(2))
+    : 0;
 
   const finalCostForThisSale = Number(
     (allocatedCostForThisSale + safeDelivery).toFixed(2),
@@ -92,6 +118,139 @@ export function SellItemModal({
       ? Number(((projectedProfit / finalCostForThisSale) * 100).toFixed(1))
       : 0;
 
+  const splitSum = useMemo(
+    () =>
+      Number(
+        saleSplits
+          .reduce((sum, r) => {
+            const n = Number(r.amount);
+            return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+          }, 0)
+          .toFixed(2),
+      ),
+    [saleSplits],
+  );
+  const splitRemaining = hasValidSale
+    ? Number((numSale - splitSum).toFixed(2))
+    : 0;
+  const splitMatches = hasValidSale && Math.abs(splitRemaining) <= 0.01;
+
+  if (!item) return null;
+
+  const canSmartProfitSplit =
+    hasValidSale &&
+    projectedProfit > 0 &&
+    Boolean(businessAccount) &&
+    Boolean(personalAccount);
+
+  const halfProfitPersonal = canSmartProfitSplit
+    ? Number((projectedProfit * 0.5).toFixed(2))
+    : 0;
+  const halfProfitBusiness = canSmartProfitSplit
+    ? Number((numSale - halfProfitPersonal).toFixed(2))
+    : 0;
+
+  const fullProfitPersonal = canSmartProfitSplit
+    ? Number(projectedProfit.toFixed(2))
+    : 0;
+  const fullProfitBusiness = canSmartProfitSplit
+    ? Number((numSale - fullProfitPersonal).toFixed(2))
+    : 0;
+
+  function applySmartProfitSplit(profitRatioToPersonal: 0.5 | 1) {
+    if (!businessAccount || !personalAccount || !hasValidSale) return;
+    const personalAmt = Number(
+      (projectedProfit * profitRatioToPersonal).toFixed(2),
+    );
+    const businessAmt = Number((numSale - personalAmt).toFixed(2));
+    if (personalAmt <= 0 || businessAmt <= 0) return;
+
+    setSplitSale(true);
+    setSaleSplits([
+      {
+        id: `ss-biz-${Date.now()}`,
+        accountId: businessAccount.id,
+        amount: String(businessAmt),
+      },
+      {
+        id: `ss-per-${Date.now()}`,
+        accountId: personalAccount.id,
+        amount: String(personalAmt),
+      },
+    ]);
+  }
+
+  function enableManualSplit() {
+    if (matchingAccounts.length < 2) return;
+    const first =
+      matchingAccounts.find((a) => a.id === saleAccountId) ??
+      matchingAccounts[0];
+    const second =
+      matchingAccounts.find((a) => a.id !== first.id) ?? matchingAccounts[1];
+    setSplitSale(true);
+    setSaleSplits([
+      { id: `ss-1-${Date.now()}`, accountId: first.id, amount: "" },
+      { id: `ss-2-${Date.now()}`, accountId: second.id, amount: "" },
+    ]);
+  }
+
+  function disableSplit() {
+    if (saleSplits[0]?.accountId) {
+      setSaleAccountId(saleSplits[0].accountId);
+    }
+    setSplitSale(false);
+    setSaleSplits([]);
+  }
+
+  function updateSplitRow(
+    id: string,
+    field: "accountId" | "amount",
+    value: string,
+  ) {
+    setSaleSplits((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+    );
+  }
+
+  function fillRemainderIntoRow(id: string) {
+    if (!hasValidSale) return;
+    const othersSum = saleSplits.reduce((sum, row) => {
+      if (row.id === id) return sum;
+      const n = Number(row.amount);
+      return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+    }, 0);
+    const rem = Number(Math.max(0, numSale - othersSum).toFixed(2));
+    if (rem > 0) {
+      updateSplitRow(id, "amount", String(rem));
+    }
+  }
+
+  function addSplitRow() {
+    const used = new Set(saleSplits.map((r) => r.accountId));
+    const nextAcc =
+      matchingAccounts.find((a) => !used.has(a.id)) ?? matchingAccounts[0];
+    if (!nextAcc) return;
+    setSaleSplits((prev) => [
+      ...prev,
+      {
+        id: `ss-${Date.now()}-${Math.random()}`,
+        accountId: nextAcc.id,
+        amount: "",
+      },
+    ]);
+  }
+
+  function removeSplitRow(id: string) {
+    setSaleSplits((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      if (next.length < 2) {
+        setSplitSale(false);
+        return [];
+      }
+      return next;
+    });
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!item) return;
@@ -105,10 +264,33 @@ export function SellItemModal({
       setError(`Solo quedan ${maxQty} unidad(es) disponibles para vender.`);
       return;
     }
-    if (!saleAccountId) {
+
+    let cleanedSplits: Array<{ accountId: string; amount: number }> = [];
+    if (splitSale) {
+      cleanedSplits = saleSplits
+        .filter((r) => r.accountId && Number(r.amount) > 0)
+        .map((r) => ({
+          accountId: r.accountId,
+          amount: Number(Number(r.amount).toFixed(2)),
+        }));
+      if (cleanedSplits.length === 0) {
+        setError("Ingresa el monto recibido en cada cuenta.");
+        return;
+      }
+      const totalSplit = Number(
+        cleanedSplits.reduce((s, r) => s + r.amount, 0).toFixed(2),
+      );
+      if (Math.abs(totalSplit - numSale) > 0.01) {
+        setError(
+          `La suma del cobro dividido (${formatMoney(totalSplit, item.currency)}) debe coincidir con el precio de venta (${formatMoney(numSale, item.currency)}).`,
+        );
+        return;
+      }
+    } else if (!saleAccountId) {
       setError("Selecciona la cuenta donde entró el pago.");
       return;
     }
+
     if (includeDelivery && safeDelivery <= 0) {
       setError("Ingresa el monto del costo de entrega o desmarca la casilla.");
       return;
@@ -121,7 +303,9 @@ export function SellItemModal({
         body: JSON.stringify({
           quantity: qtyToSell,
           salePrice: Number(numSale.toFixed(2)),
-          saleAccountId,
+          ...(splitSale
+            ? { paymentSplits: cleanedSplits }
+            : { saleAccountId }),
           ...(buyerName.trim() ? { buyerName: buyerName.trim() } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(saleDateValue
@@ -139,10 +323,14 @@ export function SellItemModal({
         }),
       });
       const remainingAfter = maxQty - qtyToSell;
+      const splitSuffix =
+        splitSale && cleanedSplits.length > 1
+          ? ` (repartido en ${cleanedSplits.length} cuentas)`
+          : "";
       onSold(
         isMultiUnit
-          ? `¡Venta de ${qtyToSell}x "${item.name}" registrada! Ganancia: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}${remainingAfter > 0 ? ` · Quedan ${remainingAfter} en stock.` : " · Lote vendido por completo."}`
-          : `¡"${item.name}" vendido! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
+          ? `¡Venta de ${qtyToSell}x "${item.name}" registrada${splitSuffix}! Ganancia: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}${remainingAfter > 0 ? ` · Quedan ${remainingAfter} en stock.` : " · Lote vendido por completo."}`
+          : `¡"${item.name}" vendido${splitSuffix}! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
       );
       onClose();
     } catch (err) {
@@ -230,7 +418,7 @@ export function SellItemModal({
                           : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
                       }`}
                     >
-                      {n} {n === 1 ? "unid." : "unid."}
+                      {n} unid.
                     </button>
                   ))}
 
@@ -251,7 +439,7 @@ export function SellItemModal({
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`grid gap-3 ${splitSale ? "" : "sm:grid-cols-2"}`}>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
                 {qtyToSell > 1
@@ -266,7 +454,7 @@ export function SellItemModal({
                 autoFocus
                 value={salePrice}
                 onChange={(e) => setSalePrice(e.target.value)}
-                placeholder={isMultiUnit ? "Ej. 450.00" : "Ej. 300.00"}
+                placeholder={isMultiUnit ? "Ej. 450.00" : "Ej. 1550.00"}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
               />
               {qtyToSell > 1 && hasValidSale && (
@@ -279,24 +467,218 @@ export function SellItemModal({
               )}
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Cuenta donde entra el dinero
-              </label>
-              <select
-                value={saleAccountId}
-                required
-                onChange={(e) => setSaleAccountId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-              >
-                {matchingAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!splitSale && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Cuenta donde entra el dinero
+                </label>
+                <select
+                  value={saleAccountId}
+                  required
+                  onChange={(e) => setSaleAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                >
+                  {matchingAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
+
+          {/* 1-Click Smart Profit-Split Rule when user has Business Capital + Personal accounts */}
+          {canSmartProfitSplit &&
+            halfProfitBusiness > 0 &&
+            halfProfitPersonal > 0 && (
+              <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                  Reparto inteligente de capital y ganancia (1 clic):
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => applySmartProfitSplit(0.5)}
+                    className="rounded-xl border border-emerald-500/40 bg-slate-950/75 px-3 py-2 text-left transition hover:border-emerald-400"
+                  >
+                    <p className="text-[11px] font-bold text-white">
+                      Reinversión 50/50 (recomendado)
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-slate-300">
+                      <strong className="text-amber-300">
+                        {formatMoney(halfProfitBusiness, item.currency)}
+                      </strong>{" "}
+                      → {businessAccount!.name}
+                      <br />
+                      <strong className="text-emerald-300">
+                        {formatMoney(halfProfitPersonal, item.currency)}
+                      </strong>{" "}
+                      → {personalAccount!.name}
+                    </p>
+                  </button>
+
+                  {fullProfitBusiness > 0 && fullProfitPersonal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => applySmartProfitSplit(1)}
+                      className="rounded-xl border border-slate-700 bg-slate-950/75 px-3 py-2 text-left transition hover:border-emerald-500/50"
+                    >
+                      <p className="text-[11px] font-bold text-white">
+                        100% ganancia a tu cuenta personal
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-300">
+                        <strong className="text-amber-300">
+                          {formatMoney(fullProfitBusiness, item.currency)}
+                        </strong>{" "}
+                        → {businessAccount!.name}
+                        <br />
+                        <strong className="text-emerald-300">
+                          {formatMoney(fullProfitPersonal, item.currency)}
+                        </strong>{" "}
+                        → {personalAccount!.name}
+                      </p>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {/* Split Receipt Section (Efectivo + QR / Profit Split) */}
+          {matchingAccounts.length >= 2 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Split className="h-4 w-4 text-sky-400" />
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      Cobro dividido (ej. Efectivo + QR o reparto a negocio)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Ingresa el dinero en 2 o más cuentas de la misma moneda.
+                    </p>
+                  </div>
+                </div>
+                {splitSale ? (
+                  <button
+                    type="button"
+                    onClick={disableSplit}
+                    className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                  >
+                    1 sola cuenta
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={enableManualSplit}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
+                  >
+                    <Split className="h-3.5 w-3.5" />
+                    Dividir cobro
+                  </button>
+                )}
+              </div>
+
+              {splitSale && (
+                <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-3">
+                  {saleSplits.map((row, idx) => (
+                    <div
+                      key={row.id}
+                      className="grid items-center gap-2 sm:grid-cols-12"
+                    >
+                      <select
+                        value={row.accountId}
+                        onChange={(e) =>
+                          updateSplitRow(row.id, "accountId", e.target.value)
+                        }
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-6"
+                      >
+                        {matchingAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} (
+                            {formatMoney(acc.currentBalance, acc.currency)})
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={row.amount}
+                        onChange={(e) =>
+                          updateSplitRow(row.id, "amount", e.target.value)
+                        }
+                        placeholder={idx === 0 ? "Ej. 1000.00" : "Ej. 550.00"}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-emerald-500 sm:col-span-3"
+                      />
+
+                      <div className="flex items-center justify-end gap-1 sm:col-span-3">
+                        {hasValidSale && !splitMatches && (
+                          <button
+                            type="button"
+                            onClick={() => fillRemainderIntoRow(row.id)}
+                            className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                          >
+                            Resto
+                          </button>
+                        )}
+                        {saleSplits.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSplitRow(row.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                    {saleSplits.length < matchingAccounts.length ? (
+                      <button
+                        type="button"
+                        onClick={addSplitRow}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Agregar otra cuenta
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+
+                    {hasValidSale && (
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          splitMatches
+                            ? "text-emerald-400"
+                            : splitRemaining > 0
+                              ? "text-amber-300"
+                              : "text-rose-400"
+                        }`}
+                      >
+                        {splitMatches ? (
+                          <>
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Cuadra exacto ({formatMoney(splitSum, item.currency)})
+                          </>
+                        ) : splitRemaining > 0 ? (
+                          `Faltan asignar ${formatMoney(splitRemaining, item.currency)}`
+                        ) : (
+                          `Te pasaste por ${formatMoney(Math.abs(splitRemaining), item.currency)}`
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Optional delivery cost right during sale */}
           <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
@@ -413,7 +795,7 @@ export function SellItemModal({
                 maxLength={300}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej. Pagó por QR"
+                placeholder="Ej. Pagó parte QR y efectivo"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>

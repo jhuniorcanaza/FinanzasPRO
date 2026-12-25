@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsInt,
   IsNumber,
@@ -10,8 +11,24 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+export class SalePaymentSplitDto {
+  @ApiProperty({ description: 'UUID de la cuenta donde ingresa esta parte del cobro' })
+  @IsUUID('4', { message: 'Cuenta inválida en el cobro dividido.' })
+  accountId: string;
+
+  @ApiProperty({ example: 900 })
+  @Type(() => Number)
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'El monto del cobro dividido debe ser válido.' },
+  )
+  @Min(0.01, { message: 'Cada parte del cobro debe ser mayor a 0.' })
+  amount: number;
+}
 
 export class DeliveryCostDto {
   @ApiProperty({ example: 10 })
@@ -56,9 +73,23 @@ export class SellResaleItemDto {
   @Min(0.01, { message: 'El precio de venta debe ser mayor a 0.' })
   salePrice: number;
 
-  @ApiProperty({ description: 'Cuenta donde ingresó el pago (ej. Banco Unión)' })
+  @ApiPropertyOptional({ description: 'Cuenta donde ingresó el pago (ej. Banco Unión)' })
+  @ValidateIf(
+    (obj) => !Array.isArray(obj.paymentSplits) || obj.paymentSplits.length === 0,
+  )
   @IsUUID('4', { message: 'Selecciona la cuenta donde entró el pago.' })
-  saleAccountId: string;
+  saleAccountId?: string;
+
+  @ApiPropertyOptional({
+    type: [SalePaymentSplitDto],
+    description:
+      'Opcional: divide el cobro de la venta entre 2 o más cuentas (ej. Efectivo + QR o Capital de Negocio + Cuenta Personal).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SalePaymentSplitDto)
+  paymentSplits?: SalePaymentSplitDto[];
 
   @ApiPropertyOptional({ example: 'Carlos Mamani' })
   @IsOptional()

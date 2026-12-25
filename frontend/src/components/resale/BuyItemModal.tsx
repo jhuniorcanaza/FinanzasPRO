@@ -1,7 +1,16 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
-import { ImagePlus, Info, Loader2, Plus, Trash2, X } from "lucide-react";
+import {
+  CheckCircle2,
+  ImagePlus,
+  Info,
+  Loader2,
+  Plus,
+  Split,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
 import { uploadResalePhoto } from "@/lib/storage";
@@ -20,6 +29,12 @@ interface ExtraDraft {
   description: string;
   amount: string;
   accountId: string;
+}
+
+interface PaymentSplitDraft {
+  id: string;
+  accountId: string;
+  amount: string;
 }
 
 export function BuyItemModal({
@@ -44,6 +59,8 @@ export function BuyItemModal({
   const [purchasePrice, setPurchasePrice] = useState("");
   const [deductFromAccount, setDeductFromAccount] = useState(true);
   const [purchaseAccountId, setPurchaseAccountId] = useState("");
+  const [splitPayment, setSplitPayment] = useState(false);
+  const [paymentSplits, setPaymentSplits] = useState<PaymentSplitDraft[]>([]);
   const [manualCurrency, setManualCurrency] = useState<Currency>("BOB");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
@@ -66,6 +83,8 @@ export function BuyItemModal({
       setQuantity(String(itemToEdit.quantity || 1));
       setPurchasePrice(String(itemToEdit.purchasePrice));
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
+      setSplitPayment(false);
+      setPaymentSplits([]);
       setDescription(itemToEdit.description ?? "");
       setNotes(itemToEdit.notes ?? "");
       setPurchaseDateValue(toLocalDateTimeInput(itemToEdit.purchaseDate));
@@ -79,6 +98,8 @@ export function BuyItemModal({
       setPurchasePrice("");
       setDeductFromAccount(true);
       setPurchaseAccountId(activeAccounts[0]?.id ?? "");
+      setSplitPayment(false);
+      setPaymentSplits([]);
       setManualCurrency(activeAccounts[0]?.currency ?? "BOB");
       setDescription("");
       setNotes("");
@@ -96,33 +117,126 @@ export function BuyItemModal({
     : manualCurrency;
   const sameCurrencyAccounts = useMemo(
     () =>
-      activeAccounts.filter(
-        (a) => !purchaseAccount || a.currency === purchaseAccount.currency,
-      ),
-    [activeAccounts, purchaseAccount],
+      activeAccounts.filter((a) => a.currency === effectiveCurrency),
+    [activeAccounts, effectiveCurrency],
   );
 
   const numericQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
   const numericPrice = Number(purchasePrice);
+  const validPrice =
+    Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0;
   const extraSum = deductFromAccount
     ? extraCosts.reduce((sum, item) => {
         const n = Number(item.amount);
         return sum + (Number.isFinite(n) && n > 0 ? n : 0);
       }, 0)
     : 0;
-  const totalInvestedPreview =
-    (Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0) +
-    extraSum;
+  const totalInvestedPreview = validPrice + extraSum;
   const unitPricePreview =
-    Number.isFinite(numericPrice) && numericPrice > 0
-      ? Number((numericPrice / numericQuantity).toFixed(2))
+    validPrice > 0
+      ? Number((validPrice / numericQuantity).toFixed(2))
       : 0;
   const unitTotalPreview =
     totalInvestedPreview > 0
       ? Number((totalInvestedPreview / numericQuantity).toFixed(2))
       : 0;
 
+  const splitSum = useMemo(
+    () =>
+      Number(
+        paymentSplits
+          .reduce((sum, row) => {
+            const n = Number(row.amount);
+            return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+          }, 0)
+          .toFixed(2),
+      ),
+    [paymentSplits],
+  );
+  const splitRemaining = Number((validPrice - splitSum).toFixed(2));
+  const splitMatches =
+    validPrice > 0 && Math.abs(splitRemaining) <= 0.01;
+
   if (!open) return null;
+
+  function enableSplitPayment() {
+    if (sameCurrencyAccounts.length < 2) return;
+    const firstAcc = purchaseAccount ?? sameCurrencyAccounts[0];
+    const secondAcc =
+      sameCurrencyAccounts.find((a) => a.id !== firstAcc.id) ??
+      sameCurrencyAccounts[1];
+    setSplitPayment(true);
+    setPaymentSplits([
+      {
+        id: `sp-1-${Date.now()}`,
+        accountId: firstAcc.id,
+        amount: "",
+      },
+      {
+        id: `sp-2-${Date.now()}`,
+        accountId: secondAcc.id,
+        amount: "",
+      },
+    ]);
+  }
+
+  function disableSplitPayment() {
+    if (paymentSplits[0]?.accountId) {
+      setPurchaseAccountId(paymentSplits[0].accountId);
+    }
+    setSplitPayment(false);
+    setPaymentSplits([]);
+  }
+
+  function updateSplitRow(
+    id: string,
+    field: "accountId" | "amount",
+    value: string,
+  ) {
+    setPaymentSplits((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+    );
+  }
+
+  function fillRemainderIntoRow(id: string) {
+    if (validPrice <= 0) return;
+    const othersSum = paymentSplits.reduce((sum, row) => {
+      if (row.id === id) return sum;
+      const n = Number(row.amount);
+      return sum + (Number.isFinite(n) && n > 0 ? n : 0);
+    }, 0);
+    const rem = Number(Math.max(0, validPrice - othersSum).toFixed(2));
+    if (rem > 0) {
+      updateSplitRow(id, "amount", String(rem));
+    }
+  }
+
+  function addSplitRow() {
+    const usedIds = new Set(paymentSplits.map((r) => r.accountId));
+    const nextAcc =
+      sameCurrencyAccounts.find((a) => !usedIds.has(a.id)) ??
+      sameCurrencyAccounts[0];
+    if (!nextAcc) return;
+    setPaymentSplits((prev) => [
+      ...prev,
+      {
+        id: `sp-${Date.now()}-${Math.random()}`,
+        accountId: nextAcc.id,
+        amount: "",
+      },
+    ]);
+  }
+
+  function removeSplitRow(id: string) {
+    setPaymentSplits((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      if (next.length < 2) {
+        setSplitPayment(false);
+        return [];
+      }
+      return next;
+    });
+  }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -175,7 +289,7 @@ export function BuyItemModal({
     setError(null);
 
     if (name.trim().length < 2) {
-      setError("Ingresa el nombre del equipo (mínimo 2 caracteres).");
+      setError("Ingresa el nombre del equipo o producto (mínimo 2 caracteres).");
       return;
     }
 
@@ -196,12 +310,8 @@ export function BuyItemModal({
               : {}),
           }),
         });
-        onSaved(`Equipo "${name.trim()}" actualizado.`);
+        onSaved(`Producto "${name.trim()}" actualizado.`);
       } else {
-        if (deductFromAccount && !purchaseAccountId) {
-          setError("Selecciona la cuenta desde donde pagaste.");
-          return;
-        }
         if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
           setError("Ingresa un precio de compra mayor a 0.");
           return;
@@ -209,6 +319,34 @@ export function BuyItemModal({
         if (!Number.isInteger(numericQuantity) || numericQuantity < 1) {
           setError("La cantidad debe ser un número entero mayor o igual a 1.");
           return;
+        }
+
+        let cleanedSplits: Array<{ accountId: string; amount: number }> = [];
+        if (deductFromAccount) {
+          if (splitPayment) {
+            cleanedSplits = paymentSplits
+              .filter((r) => r.accountId && Number(r.amount) > 0)
+              .map((r) => ({
+                accountId: r.accountId,
+                amount: Number(Number(r.amount).toFixed(2)),
+              }));
+            if (cleanedSplits.length === 0) {
+              setError("Ingresa el monto pagado en cada cuenta.");
+              return;
+            }
+            const totalSplit = Number(
+              cleanedSplits.reduce((s, r) => s + r.amount, 0).toFixed(2),
+            );
+            if (Math.abs(totalSplit - numericPrice) > 0.01) {
+              setError(
+                `La suma del pago dividido (${formatMoney(totalSplit, effectiveCurrency)}) debe coincidir con el precio de compra (${formatMoney(numericPrice, effectiveCurrency)}).`,
+              );
+              return;
+            }
+          } else if (!purchaseAccountId) {
+            setError("Selecciona la cuenta desde donde pagaste.");
+            return;
+          }
         }
 
         const cleanedExtras = deductFromAccount
@@ -231,7 +369,9 @@ export function BuyItemModal({
             purchasePrice: Number(numericPrice.toFixed(2)),
             deductFromAccount,
             ...(deductFromAccount
-              ? { purchaseAccountId }
+              ? splitPayment
+                ? { paymentSplits: cleanedSplits }
+                : { purchaseAccountId }
               : { currency: manualCurrency }),
             ...(description.trim() ? { description: description.trim() } : {}),
             ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -247,15 +387,17 @@ export function BuyItemModal({
         onSaved(
           !deductFromAccount
             ? `Stock previo "${name.trim()}" registrado (${numericQuantity}x · ${formatMoney(unitPricePreview, effectiveCurrency)} c/u) sin descontar tus cuentas.`
-            : numericQuantity > 1
-              ? `Lote de ${numericQuantity}x "${name.trim()}" registrado (${formatMoney(unitTotalPreview, effectiveCurrency)} c/u).`
-              : `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
+            : splitPayment && cleanedSplits.length > 1
+              ? `Compra de "${name.trim()}" registrada y dividida entre ${cleanedSplits.length} cuentas.`
+              : numericQuantity > 1
+                ? `Lote de ${numericQuantity}x "${name.trim()}" registrado (${formatMoney(unitTotalPreview, effectiveCurrency)} c/u).`
+                : `Compra de "${name.trim()}" registrada y descontada de tus cuentas.`,
         );
       }
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "No se pudo guardar el equipo.",
+        err instanceof Error ? err.message : "No se pudo guardar el producto.",
       );
     } finally {
       setSubmitting(false);
@@ -268,12 +410,12 @@ export function BuyItemModal({
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-white">
-              {isEditing ? "Editar producto" : "Registrar compra en inventario"}
+              {isEditing ? "Editar producto" : "Registrar compra"}
             </h2>
             <p className="text-xs text-slate-400">
               {isEditing
                 ? "Actualiza la foto, nombre, estado o notas del producto."
-                : "Descuenta la compra y sus costos extra de tus cuentas reales sin afectar tus gastos personales."}
+                : "Descuenta la compra (en 1 cuenta o dividida entre efectivo y QR) sin afectar tus gastos personales."}
             </p>
           </div>
           <button
@@ -293,7 +435,7 @@ export function BuyItemModal({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={imageUrl}
-                  alt="Foto del equipo"
+                  alt="Foto del producto"
                   className="h-full w-full object-cover"
                 />
                 <button
@@ -351,7 +493,7 @@ export function BuyItemModal({
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej. Audífonos, Parlante, Celular"
+                placeholder="Ej. UPS Forza 2200W, Audífonos, Celular"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -365,7 +507,7 @@ export function BuyItemModal({
                 maxLength={80}
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
-                placeholder="Ej. Mayorista, Marketplace, Tienda"
+                placeholder="Ej. Facebook Marketplace, TikTok, Mayorista"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -381,7 +523,11 @@ export function BuyItemModal({
                   onChange={(e) => {
                     const alreadyOwned = e.target.checked;
                     setDeductFromAccount(!alreadyOwned);
-                    if (alreadyOwned) setExtraCosts([]);
+                    if (alreadyOwned) {
+                      setExtraCosts([]);
+                      setSplitPayment(false);
+                      setPaymentSplits([]);
+                    }
                   }}
                   className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 accent-emerald-500"
                 />
@@ -416,7 +562,7 @@ export function BuyItemModal({
                   />
                 </div>
 
-                <div className="sm:col-span-4">
+                <div className={splitPayment ? "sm:col-span-9" : "sm:col-span-4"}>
                   <label className="mb-1 block text-xs font-medium text-slate-300">
                     {numericQuantity > 1
                       ? `Costo total (${effectiveCurrency === "USD" ? "USD" : "Bs"})`
@@ -429,12 +575,12 @@ export function BuyItemModal({
                     required
                     value={purchasePrice}
                     onChange={(e) => setPurchasePrice(e.target.value)}
-                    placeholder={numericQuantity > 1 ? "Ej. 1350.00" : "Ej. 200.00"}
+                    placeholder={numericQuantity > 1 ? "Ej. 1350.00" : "Ej. 850.00"}
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-bold text-white outline-none focus:border-emerald-500"
                   />
                 </div>
 
-                {deductFromAccount ? (
+                {deductFromAccount && !splitPayment ? (
                   <div className="sm:col-span-5">
                     <label className="mb-1 block text-xs font-medium text-slate-300">
                       Pagado desde (Cuenta / Banco)
@@ -455,7 +601,7 @@ export function BuyItemModal({
                       ))}
                     </select>
                   </div>
-                ) : (
+                ) : !deductFromAccount ? (
                   <div className="sm:col-span-5">
                     <label className="mb-1 block text-xs font-medium text-slate-300">
                       Moneda del costo
@@ -471,16 +617,155 @@ export function BuyItemModal({
                       <option value="USD">Dólares (USD)</option>
                     </select>
                   </div>
-                )}
+                ) : null}
               </div>
+
+              {/* Split Payment Toggle & Builder (Efectivo + Banco/QR) */}
+              {deductFromAccount && sameCurrencyAccounts.length >= 2 && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Split className="h-4 w-4 text-sky-400" />
+                      <div>
+                        <p className="text-xs font-semibold text-white">
+                          ¿Pagaste combinando cuentas? (ej. Efectivo + BCP / QR)
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          Divide la compra en 2 o más cuentas en{" "}
+                          {effectiveCurrency === "USD" ? "USD" : "Bs"}.
+                        </p>
+                      </div>
+                    </div>
+
+                    {splitPayment ? (
+                      <button
+                        type="button"
+                        onClick={disableSplitPayment}
+                        className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                      >
+                        Usar 1 sola cuenta
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={enableSplitPayment}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        <Split className="h-3.5 w-3.5" />
+                        Dividir pago
+                      </button>
+                    )}
+                  </div>
+
+                  {splitPayment && (
+                    <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-3">
+                      {paymentSplits.map((row, idx) => (
+                        <div
+                          key={row.id}
+                          className="grid items-center gap-2 sm:grid-cols-12"
+                        >
+                          <select
+                            value={row.accountId}
+                            onChange={(e) =>
+                              updateSplitRow(row.id, "accountId", e.target.value)
+                            }
+                            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-6"
+                          >
+                            {sameCurrencyAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.name} (
+                                {formatMoney(acc.currentBalance, acc.currency)})
+                              </option>
+                            ))}
+                          </select>
+
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            required
+                            value={row.amount}
+                            onChange={(e) =>
+                              updateSplitRow(row.id, "amount", e.target.value)
+                            }
+                            placeholder={idx === 0 ? "Ej. 500.00" : "Ej. 350.00"}
+                            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-emerald-500 sm:col-span-3"
+                          />
+
+                          <div className="flex items-center justify-end gap-1 sm:col-span-3">
+                            {validPrice > 0 && !splitMatches && (
+                              <button
+                                type="button"
+                                onClick={() => fillRemainderIntoRow(row.id)}
+                                className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                                title="Llenar monto restante"
+                              >
+                                Resto
+                              </button>
+                            )}
+                            {paymentSplits.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => removeSplitRow(row.id)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                        {paymentSplits.length < sameCurrencyAccounts.length ? (
+                          <button
+                            type="button"
+                            onClick={addSplitRow}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Agregar otra cuenta
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+
+                        {validPrice > 0 && (
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              splitMatches
+                                ? "text-emerald-400"
+                                : splitRemaining > 0
+                                  ? "text-amber-300"
+                                  : "text-rose-400"
+                            }`}
+                          >
+                            {splitMatches ? (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Cuadra exacto (
+                                {formatMoney(splitSum, effectiveCurrency)})
+                              </>
+                            ) : splitRemaining > 0 ? (
+                              `Faltan asignar ${formatMoney(splitRemaining, effectiveCurrency)}`
+                            ) : (
+                              `Te pasaste por ${formatMoney(Math.abs(splitRemaining), effectiveCurrency)}`
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {!deductFromAccount && (
                 <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                   <span>
-                    Se registrará solo como inventario existente: no se
-                    descontará dinero de tus bancos ni aparecerá como gasto o
-                    ingreso en tu Resumen.
+                    Se registrará solo como stock existente: no se descontará
+                    dinero de tus bancos ni aparecerá como gasto o ingreso en tu
+                    Resumen.
                   </span>
                 </div>
               )}
@@ -488,7 +773,8 @@ export function BuyItemModal({
               {numericQuantity > 1 && unitPricePreview > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs">
                   <span className="text-sky-200">
-                    Lote de <strong>{numericQuantity} unidades</strong> · podrás venderlas de a 1 o por partes a distintos precios.
+                    Lote de <strong>{numericQuantity} unidades</strong> · podrás
+                    venderlas de a 1 o por partes a distintos precios.
                   </span>
                   <span className="font-bold text-sky-300">
                     {formatMoney(unitPricePreview, effectiveCurrency)} c/u
@@ -498,98 +784,99 @@ export function BuyItemModal({
 
               {/* Initial extra costs (only when deducting a new purchase from accounts) */}
               {deductFromAccount && (
-              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-white">
-                      Costos extra iniciales (ej. pasajes, envío, empaque)
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Puedes pagar el producto desde un banco y el envío o
-                      pasajes en Efectivo.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addExtraRow("Pasajes recogida")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Agregar costo
-                  </button>
-                </div>
-
-                {extraCosts.map((row) => (
-                  <div
-                    key={row.id}
-                    className="grid items-center gap-2 sm:grid-cols-12"
-                  >
-                    <input
-                      type="text"
-                      value={row.description}
-                      onChange={(e) =>
-                        updateExtraRow(row.id, "description", e.target.value)
-                      }
-                      placeholder="Ej. Pasajes / Cargador"
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-5"
-                    />
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      value={row.amount}
-                      onChange={(e) =>
-                        updateExtraRow(row.id, "amount", e.target.value)
-                      }
-                      placeholder="10.00"
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-2"
-                    />
-                    <select
-                      value={row.accountId}
-                      onChange={(e) =>
-                        updateExtraRow(row.id, "accountId", e.target.value)
-                      }
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-4"
-                    >
-                      {sameCurrencyAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
-                        </option>
-                      ))}
-                    </select>
+                <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-white">
+                        Costos extra iniciales (ej. pasajes, envío, empaque)
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Puedes pagar el producto desde un banco y el envío o
+                        pasajes en Efectivo.
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => removeExtraRow(row.id)}
-                      className="flex justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 sm:col-span-1"
+                      onClick={() => addExtraRow("Pasajes recogida")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5" />
+                      Agregar costo
                     </button>
                   </div>
-                ))}
 
-                {totalInvestedPreview > 0 && purchaseAccount && (
-                  <div className="space-y-1 border-t border-slate-800 pt-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">
-                        Costo real total en inventario:
-                      </span>
-                      <span className="font-bold text-amber-300">
-                        {formatMoney(totalInvestedPreview, purchaseAccount.currency)}
-                      </span>
+                  {extraCosts.map((row) => (
+                    <div
+                      key={row.id}
+                      className="grid items-center gap-2 sm:grid-cols-12"
+                    >
+                      <input
+                        type="text"
+                        value={row.description}
+                        onChange={(e) =>
+                          updateExtraRow(row.id, "description", e.target.value)
+                        }
+                        placeholder="Ej. Pasajes / Cargador"
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-5"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={row.amount}
+                        onChange={(e) =>
+                          updateExtraRow(row.id, "amount", e.target.value)
+                        }
+                        placeholder="10.00"
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-2"
+                      />
+                      <select
+                        value={row.accountId}
+                        onChange={(e) =>
+                          updateExtraRow(row.id, "accountId", e.target.value)
+                        }
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-emerald-500 sm:col-span-4"
+                      >
+                        {sameCurrencyAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} (
+                            {formatMoney(acc.currentBalance, acc.currency)})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => removeExtraRow(row.id)}
+                        className="flex justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400 sm:col-span-1"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    {numericQuantity > 1 && (
+                  ))}
+
+                  {totalInvestedPreview > 0 && (
+                    <div className="space-y-1 border-t border-slate-800 pt-2 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">
-                          Costo unitario real ({numericQuantity} unid.):
+                          Costo real total invertido:
                         </span>
-                        <span className="font-bold text-emerald-300">
-                          {formatMoney(unitTotalPreview, purchaseAccount.currency)} c/u
+                        <span className="font-bold text-amber-300">
+                          {formatMoney(totalInvestedPreview, effectiveCurrency)}
                         </span>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                      {numericQuantity > 1 && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">
+                            Costo unitario real ({numericQuantity} unid.):
+                          </span>
+                          <span className="font-bold text-emerald-300">
+                            {formatMoney(unitTotalPreview, effectiveCurrency)} c/u
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}
@@ -607,10 +894,10 @@ export function BuyItemModal({
               />
             </div>
 
-            {(!isEditing || itemToEdit?.status !== "SOLD") ? (
+            {!isEditing || itemToEdit?.status !== "SOLD" ? (
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Estado en inventario
+                  Estado en stock
                 </label>
                 <select
                   value={status}
@@ -670,7 +957,7 @@ export function BuyItemModal({
                   ? "Guardar cambios"
                   : deductFromAccount
                     ? "Registrar compra"
-                    : "Guardar en inventario"}
+                    : "Guardar en stock"}
             </button>
           </div>
         </form>

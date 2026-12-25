@@ -279,6 +279,13 @@ export interface ResaleTransactionItem {
   };
 }
 
+export interface ResalePaymentSplitItem {
+  accountId: string;
+  accountName: string;
+  color: string;
+  amount: number;
+}
+
 export interface ResaleSaleItem {
   id: string;
   quantity: number;
@@ -298,6 +305,7 @@ export interface ResaleSaleItem {
     currency: Currency;
     color: string;
   };
+  paymentSplits?: ResalePaymentSplitItem[];
   saleTransactionId: string | null;
   deliveryTransactionId: string | null;
 }

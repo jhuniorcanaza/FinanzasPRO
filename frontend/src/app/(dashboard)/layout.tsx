@@ -107,7 +107,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: "Negocio",
     items: [
-      { href: "/resale", label: "Inventario y Ventas", icon: Package, requiresResale: true },
+      { href: "/resale", label: "Compra y Venta", icon: Package, requiresResale: true },
     ],
   },
   {

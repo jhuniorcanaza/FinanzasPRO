@@ -367,7 +367,7 @@ export function ProfileSettingsModal({
             </div>
           </div>
 
-          {/* Inventory toggle */}
+          {/* Compra y Venta toggle */}
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <input
               type="checkbox"
@@ -377,10 +377,10 @@ export function ProfileSettingsModal({
             />
             <div>
               <span className="block text-sm font-medium text-white">
-                Activar módulo de Inventario y Ventas
+                Activar módulo de Compra y Venta
               </span>
               <span className="block text-xs text-slate-400">
-                Desactívalo si solo deseas usar finanzas personales y metas.
+                Ideal si compras productos o equipos (Marketplace, TikTok, ferias o lotes) para venderlos, dividir pagos y calcular tu ganancia neta real. Desactívalo si solo usarás finanzas personales.
               </span>
             </div>
           </label>

@@ -147,6 +147,7 @@ export interface TransactionItem {
   destinationAccountId: string | null;
   categoryId: string | null;
   resaleItemId: string | null;
+  goalId?: string | null;
   account: {
     id: string;
     name: string;
@@ -364,6 +365,13 @@ export interface GoalContributionItem {
   account: { id: string; name: string; currency: Currency; color: string };
 }
 
+export interface GoalSourceBreakdownItem {
+  accountId: string;
+  accountName: string;
+  color: string;
+  amount: number;
+}
+
 export interface GoalItem {
   id: string;
   name: string;
@@ -385,6 +393,9 @@ export interface GoalItem {
   requiredPerDay: number;
   requiredPerWeek: number;
   requiredPerMonth: number;
+  sourceBreakdown?: GoalSourceBreakdownItem[];
+  externalSavedAmount?: number;
+  primaryAccountId?: string | null;
   contributionsCount: number;
   recentContributions: GoalContributionItem[];
   createdAt: string;

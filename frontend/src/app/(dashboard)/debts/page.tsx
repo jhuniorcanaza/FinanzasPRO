@@ -498,7 +498,12 @@ export default function DebtsPage() {
                   )}
 
                   {isConfirmingDelete ? (
-                    <div className="flex items-center gap-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                      {item.paidAmount > 0 && (
+                        <span className="text-[11px] text-amber-300">
+                          Ya tiene {formatMoney(item.paidAmount, item.currency, privacyMode)} abonados (no modifica tus cuentas).
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
@@ -812,23 +817,55 @@ export default function DebtsPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-300">
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
                   {payDebt.type === "RECEIVABLE"
-                    ? "Cuenta donde entra el dinero (opcional)"
-                    : "Cuenta desde donde pagas (opcional)"}
+                    ? "¿Dónde entra este dinero?"
+                    : "¿Desde qué cuenta pagas?"}
                 </label>
-                <select
-                  value={payAccountId}
-                  onChange={(e) => setPayAccountId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
-                >
-                  <option value="">No modificar mis cuentas</option>
-                  {matchingAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  {matchingAccounts.map((acc) => {
+                    const selected = payAccountId === acc.id;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setPayAccountId(acc.id)}
+                        className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                          selected
+                            ? "border-emerald-500 bg-emerald-500/15"
+                            : "border-slate-700 bg-slate-950 hover:border-slate-500"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: acc.color }}
+                          />
+                          <span className="truncate">{acc.name}</span>
+                        </span>
+                        <span className="mt-0.5 text-[11px] text-slate-400">
+                          {formatMoney(acc.currentBalance, acc.currency, privacyMode)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setPayAccountId("")}
+                    className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                      payAccountId === ""
+                        ? "border-emerald-500 bg-emerald-500/15"
+                        : "border-slate-700 bg-slate-950 hover:border-slate-500"
+                    }`}
+                  >
+                    <span className="text-xs font-semibold text-white">
+                      No mover cuentas
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-slate-400">
+                      Solo marcar abono
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

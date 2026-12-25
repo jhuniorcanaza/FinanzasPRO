@@ -74,7 +74,7 @@ const SCOPE_OPTIONS: Array<{
 export default function TransactionsPage() {
   const { profile, privacyMode, refreshShellStats } = useUserProfile();
   const defaultRange = useMemo(() => getDefaultCustomRange(), []);
-  const [period, setPeriod] = useState<PeriodFilter>("month");
+  const [period, setPeriod] = useState<PeriodFilter>("today");
   const [customStart, setCustomStart] = useState(defaultRange.start);
   const [customEnd, setCustomEnd] = useState(defaultRange.end);
   const [scope, setScope] = useState<
@@ -100,19 +100,19 @@ export default function TransactionsPage() {
     () => getCachedApi<CategoryItem[]>("/categories") ?? [],
   );
   const [txRes, setTxRes] = useState<TransactionsResponse | null>(() =>
-    getCachedApi<TransactionsResponse>("/transactions?period=month&scope=ALL&limit=60"),
+    getCachedApi<TransactionsResponse>("/transactions?period=today&scope=ALL&limit=60"),
   );
   const [analytics, setAnalytics] =
     useState<TransactionsAnalyticsResponse | null>(() =>
       getCachedApi<TransactionsAnalyticsResponse>(
-        "/transactions/analytics?period=month&currency=BOB&scope=PERSONAL",
+        "/transactions/analytics?period=today&currency=BOB&scope=PERSONAL",
       ),
     );
 
   const [loading, setLoading] = useState(
     () =>
       !getCachedApi<TransactionsResponse>(
-        "/transactions?period=month&scope=ALL&limit=60",
+        "/transactions?period=today&scope=ALL&limit=60",
       ),
   );
   const [loadingMore, setLoadingMore] = useState(false);
@@ -811,19 +811,47 @@ export default function TransactionsPage() {
             Cargando movimientos...
           </div>
         ) : !txRes || txRes.items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-400">
-            No hay movimientos con los filtros seleccionados.
+          <div className="rounded-xl border border-dashed border-slate-800 px-4 py-10 text-center text-sm text-slate-400">
+            <p>
+              {period === "today"
+                ? "Aún no registraste movimientos hoy."
+                : "No hay movimientos con los filtros seleccionados."}
+            </p>
+            {period === "today" && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPeriod("week")}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:text-white"
+                >
+                  Ver esta semana
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriod("month")}
+                  className="rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  Ver este mes
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-800/80">
             {txRes.items.map((tx) => {
               const isTransfer = tx.type === "TRANSFER";
               const isAdjustment = tx.scope === "ADJUSTMENT";
+              const isGoalLinked =
+                Boolean(tx.goalId) ||
+                tx.type === "GOAL_CONTRIBUTION" ||
+                tx.type === "GOAL_WITHDRAWAL";
               const isIncome =
                 tx.type === "INCOME" || tx.type === "RESALE_SALE";
               const isEditable =
                 !isAdjustment &&
-                tx.scope !== "TRANSFER" &&
+                !isGoalLinked &&
+                !tx.resaleItemId &&
+                tx.scope === "PERSONAL" &&
                 (tx.type === "INCOME" || tx.type === "EXPENSE");
               const isConfirming = confirmDeleteId === tx.id;
               const isBusy = busyId === tx.id;
@@ -888,12 +916,9 @@ export default function TransactionsPage() {
                             Traspaso
                           </span>
                         )}
-                        {!isTransfer && tx.scope === "TRANSFER" && (
+                        {!isTransfer && (tx.scope === "TRANSFER" || isGoalLinked) && (
                           <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
-                            {tx.type === "GOAL_CONTRIBUTION" ||
-                            tx.type === "GOAL_WITHDRAWAL"
-                              ? "Objetivo"
-                              : "Préstamo / Deuda"}
+                            {isGoalLinked ? "Objetivo" : "Préstamo / Deuda"}
                           </span>
                         )}
                         {isAdjustment && (

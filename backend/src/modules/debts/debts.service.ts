@@ -122,7 +122,8 @@ export class DebtsService {
       );
     }
 
-    const shouldAffectAccount = Boolean(dto.affectAccount);
+    const netPrincipal = total.sub(paid);
+    const shouldAffectAccount = Boolean(dto.affectAccount) && netPrincipal.gt(0);
 
     const created = await this.prisma.$transaction(async (tx) => {
       if (shouldAffectAccount) {
@@ -150,7 +151,7 @@ export class DebtsService {
         if (
           isLending &&
           account.type !== AccountType.CREDIT_CARD &&
-          account.currentBalance.lt(total)
+          account.currentBalance.lt(netPrincipal)
         ) {
           throw new BadRequestException(
             `Saldo insuficiente en "${account.name}". Disponible: ${toNumber(account.currentBalance)} ${account.currency}.`,
@@ -161,8 +162,8 @@ export class DebtsService {
           where: { id: account.id },
           data: {
             currentBalance: isLending
-              ? { decrement: total }
-              : { increment: total },
+              ? { decrement: netPrincipal }
+              : { increment: netPrincipal },
           },
         });
 
@@ -171,7 +172,7 @@ export class DebtsService {
             userId,
             type: isLending ? TransactionType.EXPENSE : TransactionType.INCOME,
             scope: TransactionScope.TRANSFER,
-            amount: total,
+            amount: netPrincipal,
             currency,
             accountId: account.id,
             description: isLending

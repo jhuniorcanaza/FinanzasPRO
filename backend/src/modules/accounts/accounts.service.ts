@@ -400,6 +400,7 @@ export class AccountsService {
             transactions: true,
             destinationTransactions: true,
             recurringExpenses: true,
+            resaleSales: true,
           },
         },
       },
@@ -412,7 +413,8 @@ export class AccountsService {
     const totalLinks =
       account._count.transactions +
       account._count.destinationTransactions +
-      account._count.recurringExpenses;
+      account._count.recurringExpenses +
+      account._count.resaleSales;
 
     if (totalLinks > 0) {
       throw new BadRequestException(

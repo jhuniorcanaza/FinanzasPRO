@@ -106,13 +106,31 @@ export class GoalsController {
     return this.goalsService.spend(user.id, id, dto, user.timezone);
   }
 
-  @Delete(':id')
-  @ApiOperation({ summary: 'Eliminar un objetivo de ahorro' })
-  removeGoal(
+  @Post(':id/unspend')
+  @ApiOperation({
+    summary:
+      'Deshacer la compra de una meta concretada (revierte sobrante o diferencia en cuenta y devuelve el ahorro al objetivo)',
+  })
+  unspend(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    return this.goalsService.removeGoal(user.id, id);
+    return this.goalsService.unspend(user.id, id, user.timezone);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Eliminar un objetivo de ahorro (opcionalmente devolviendo el saldo apartado a sus cuentas de origen)' })
+  @ApiQuery({ name: 'returnToOrigin', required: false, type: Boolean })
+  removeGoal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('returnToOrigin') returnToOrigin?: string,
+  ) {
+    return this.goalsService.removeGoal(
+      user.id,
+      id,
+      returnToOrigin === 'true' || returnToOrigin === '1',
+    );
   }
 
   // Recurring fixed & variable services/bills
@@ -132,7 +150,7 @@ export class GoalsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateRecurringExpenseDto,
   ) {
-    return this.goalsService.updateRecurring(user.id, id, dto);
+    return this.goalsService.updateRecurring(user.id, id, dto, user.timezone);
   }
 
   @Post('recurring/:id/pay')

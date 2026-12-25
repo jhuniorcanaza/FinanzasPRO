@@ -16,6 +16,7 @@ import {
   Play,
   Plus,
   Receipt,
+  RotateCcw,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
@@ -98,6 +99,9 @@ export default function GoalsPage() {
   const [confirmDeleteGoalId, setConfirmDeleteGoalId] = useState<string | null>(
     null,
   );
+  const [confirmUnspendGoalId, setConfirmUnspendGoalId] = useState<
+    string | null
+  >(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -154,16 +158,51 @@ export default function GoalsPage() {
     }
   }
 
-  async function handleDeleteGoal(goal: GoalItem) {
+  async function handleDeleteGoal(goal: GoalItem, returnToOrigin = false) {
     setBusyId(goal.id);
+    setError(null);
     try {
-      await apiFetch(`/goals/${goal.id}`, { method: "DELETE" });
+      const res = await apiFetch<{
+        deleted: boolean;
+        returnedTotal?: number;
+      }>(
+        `/goals/${goal.id}${returnToOrigin ? "?returnToOrigin=true" : ""}`,
+        { method: "DELETE" },
+      );
       setConfirmDeleteGoalId(null);
-      showToast(`Objetivo "${goal.name}" eliminado.`);
-      await loadData();
+      showToast(
+        returnToOrigin && res.returnedTotal && res.returnedTotal > 0
+          ? `Objetivo "${goal.name}" eliminado y ${formatMoney(res.returnedTotal, goal.currency)} devueltos a su(s) cuenta(s) de origen.`
+          : `Objetivo "${goal.name}" eliminado.`,
+      );
+      await Promise.all([loadData(), refreshShellStats()]);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "No se pudo eliminar el objetivo.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleUnspendGoal(goal: GoalItem) {
+    setBusyId(goal.id);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        restoredAmount: number;
+        reversedNote?: string | null;
+      }>(`/goals/${goal.id}/unspend`, { method: "POST" });
+      setConfirmUnspendGoalId(null);
+      showToast(
+        `Compra de "${goal.name}" deshecha: ${formatMoney(res.restoredAmount, goal.currency)} restaurados al objetivo.${res.reversedNote ? ` ${res.reversedNote}` : ""}`,
+      );
+      await Promise.all([loadData(), refreshShellStats()]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo deshacer la compra del objetivo.",
       );
     } finally {
       setBusyId(null);
@@ -708,10 +747,18 @@ export default function GoalsPage() {
                   const isPurchased = Boolean(
                     goal.isPurchased || goal.purchasedAt,
                   );
-                  const isCompleted = goal.status === "COMPLETED";
+                  const isCompleted =
+                    isPurchased ||
+                    (goal.status === "COMPLETED" && goal.remainingAmount <= 0);
                   const isPaused = goal.status === "PAUSED";
                   const confirming = confirmDeleteGoalId === goal.id;
+                  const confirmingUnspend = confirmUnspendGoalId === goal.id;
                   const isBusy = busyId === goal.id;
+                  const sourceBreakdown = goal.sourceBreakdown ?? [];
+                  const hasAccountSavings =
+                    !isPurchased &&
+                    goal.currentAmount > 0 &&
+                    sourceBreakdown.length > 0;
 
                   return (
                     <article
@@ -830,6 +877,40 @@ export default function GoalsPage() {
                             </span>
                           </p>
                         )}
+                        {hasAccountSavings && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[10px] font-medium text-slate-400">
+                              Apartado de:
+                            </span>
+                            {sourceBreakdown.map((src) => (
+                              <span
+                                key={src.accountId}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-950/70 px-2 py-0.5 text-[10px] font-semibold text-slate-200"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: src.color }}
+                                />
+                                {src.accountName}:{" "}
+                                {formatMoney(
+                                  src.amount,
+                                  goal.currency,
+                                  privacyMode,
+                                )}
+                              </span>
+                            ))}
+                            {(goal.externalSavedAmount ?? 0) > 0 && (
+                              <span className="inline-flex items-center rounded-md border border-slate-800 bg-slate-950/70 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                                Externo:{" "}
+                                {formatMoney(
+                                  goal.externalSavedAmount ?? 0,
+                                  goal.currency,
+                                  privacyMode,
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Required savings per Day / Week / Month */}
@@ -876,16 +957,57 @@ export default function GoalsPage() {
 
                       {/* Actions */}
                       {confirming ? (
-                        <div className="mt-4 flex flex-col gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                        <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
                           <span className="text-rose-200">
-                            {goal.currentAmount > 0
-                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} apartados. Retíralos antes si deseas recuperarlos. ¿Borrar?`
-                              : "¿Eliminar este objetivo?"}
+                            {hasAccountSavings
+                              ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} apartados en esta meta. ¿Quieres devolver ese ahorro a su(s) cuenta(s) de origen al borrar?`
+                              : goal.currentAmount > 0
+                                ? `Tienes ${formatMoney(goal.currentAmount, goal.currency, privacyMode)} registrados como ahorro externo. ¿Eliminar este objetivo?`
+                                : "¿Eliminar este objetivo?"}
+                          </span>
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteGoalId(null)}
+                              className="rounded px-2.5 py-1 text-slate-300 hover:bg-slate-800"
+                            >
+                              Cancelar
+                            </button>
+                            {hasAccountSavings && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDeleteGoal(goal, true)}
+                                className="rounded bg-emerald-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                              >
+                                {isBusy ? "..." : "Borrar y devolver ahorro"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteGoal(goal, false)}
+                              className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                            >
+                              {isBusy
+                                ? "..."
+                                : hasAccountSavings
+                                  ? "Solo borrar"
+                                  : "Sí, borrar"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : confirmingUnspend ? (
+                        <div className="mt-4 flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                          <span className="text-amber-200">
+                            ¿Deshacer la compra? Se restaurará tu ahorro al
+                            objetivo y se revertirá cualquier vuelto o
+                            diferencia en tu cuenta.
                           </span>
                           <div className="flex shrink-0 gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteGoalId(null)}
+                              onClick={() => setConfirmUnspendGoalId(null)}
                               className="rounded px-2 py-1 text-slate-300 hover:bg-slate-800"
                             >
                               No
@@ -893,10 +1015,10 @@ export default function GoalsPage() {
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleDeleteGoal(goal)}
-                              className="rounded bg-rose-500 px-2.5 py-1 font-semibold text-white hover:bg-rose-400"
+                              onClick={() => handleUnspendGoal(goal)}
+                              className="rounded bg-amber-400 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
                             >
-                              Sí, borrar
+                              {isBusy ? "..." : "Sí, deshacer"}
                             </button>
                           </div>
                         </div>
@@ -951,10 +1073,21 @@ export default function GoalsPage() {
                           )}
 
                           {isPurchased && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Ahorro disfrutado
-                            </span>
+                            <>
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Ahorro disfrutado
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmUnspendGoalId(goal.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                                title="Deshacer compra y devolver ahorro al objetivo"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                Deshacer compra
+                              </button>
+                            </>
                           )}
 
                           {!isPurchased && (

@@ -227,6 +227,7 @@ export class TransactionsService {
         destinationAccountId: tx.destinationAccountId,
         categoryId: tx.categoryId,
         resaleItemId: tx.resaleItemId,
+        goalId: tx.goalId,
         account: tx.account,
         destinationAccount: tx.destinationAccount,
         category: tx.category,
@@ -669,12 +670,30 @@ export class TransactionsService {
         throw new NotFoundException('Movimiento no encontrado.');
       }
 
+      if (existing.scope === TransactionScope.ADJUSTMENT) {
+        throw new BadRequestException(
+          'Los ajustes manuales de saldo no se pueden editar directamente para mantener la integridad de tu historial.',
+        );
+      }
+
+      if (existing.scope === TransactionScope.TRANSFER || existing.goalId !== null) {
+        throw new BadRequestException(
+          'Este movimiento pertenece a un Objetivo, Deuda o Traspaso. Gestiónalo o reviértelo desde su módulo correspondiente para no descuadrar tus cuentas.',
+        );
+      }
+
+      if (existing.scope === TransactionScope.RESALE || existing.resaleItemId !== null) {
+        throw new BadRequestException(
+          'Este movimiento pertenece al módulo de Inventario / Compra y Venta. Gestiónalo desde ahí.',
+        );
+      }
+
       if (
         existing.type !== TransactionType.INCOME &&
         existing.type !== TransactionType.EXPENSE
       ) {
         throw new BadRequestException(
-          'Solo los ingresos y egresos personales se pueden editar desde aquí. Los traspasos y movimientos de reventa se gestionan en su propio módulo.',
+          'Solo los ingresos y egresos personales se pueden editar desde aquí.',
         );
       }
 
@@ -846,6 +865,24 @@ export class TransactionsService {
 
       if (!existing) {
         throw new NotFoundException('Movimiento no encontrado.');
+      }
+
+      if (existing.scope === TransactionScope.ADJUSTMENT) {
+        throw new BadRequestException(
+          'Los ajustes manuales de saldo no se pueden eliminar directamente para mantener tu historial cuadrado.',
+        );
+      }
+
+      if (existing.scope === TransactionScope.TRANSFER || existing.goalId !== null) {
+        throw new BadRequestException(
+          'Este movimiento pertenece a un Objetivo, Deuda o Traspaso. Reviértelo desde su módulo correspondiente para no descuadrar tus cuentas.',
+        );
+      }
+
+      if (existing.scope === TransactionScope.RESALE || existing.resaleItemId !== null) {
+        throw new BadRequestException(
+          'Este movimiento pertenece al módulo de Inventario / Compra y Venta. Reviértelo desde ahí.',
+        );
       }
 
       if (

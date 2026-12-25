@@ -61,6 +61,15 @@ export class WithdrawGoalDto {
   @IsUUID('4', { message: 'Cuenta destino inválida.' })
   accountId?: string;
 
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Si es true, devuelve el retiro automáticamente a las mismas cuentas desde donde ahorraste (ideal para ahorros mixtos Efectivo + Banco).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  returnToOrigin?: boolean;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

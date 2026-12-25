@@ -46,6 +46,115 @@ export interface ServiceDetailItem {
   secret?: boolean;
 }
 
+export interface GoalSourceBreakdownItem {
+  accountId: string;
+  accountName: string;
+  color: string;
+  amount: number;
+}
+
+function computeGoalSourceBreakdown(
+  transactions: Array<{
+    type: TransactionType;
+    scope: TransactionScope;
+    amount: Prisma.Decimal | number;
+    account: { id: string; name: string; currency: Currency; color: string };
+  }>,
+  currentAmount: number,
+  isPurchased: boolean,
+): {
+  sourceBreakdown: GoalSourceBreakdownItem[];
+  externalSavedAmount: number;
+  primaryAccountId: string | null;
+} {
+  if (isPurchased || currentAmount <= 0) {
+    return {
+      sourceBreakdown: [],
+      externalSavedAmount: 0,
+      primaryAccountId: null,
+    };
+  }
+
+  const byAcc = new Map<
+    string,
+    { accountId: string; accountName: string; color: string; net: number }
+  >();
+
+  for (const tx of transactions) {
+    const amt = toNumber(tx.amount);
+    if (amt <= 0) continue;
+
+    let delta = 0;
+    if (tx.type === TransactionType.GOAL_CONTRIBUTION) {
+      delta = amt;
+    } else if (
+      tx.type === TransactionType.INCOME &&
+      tx.scope === TransactionScope.TRANSFER
+    ) {
+      delta = -amt;
+    } else {
+      continue;
+    }
+
+    const entry = byAcc.get(tx.account.id) ?? {
+      accountId: tx.account.id,
+      accountName: tx.account.name,
+      color: tx.account.color,
+      net: 0,
+    };
+    entry.net = round2(entry.net + delta);
+    byAcc.set(tx.account.id, entry);
+  }
+
+  const positive = Array.from(byAcc.values())
+    .filter((e) => e.net > 0)
+    .sort((a, b) => b.net - a.net);
+
+  const positiveSum = round2(positive.reduce((sum, e) => sum + e.net, 0));
+
+  let breakdown: GoalSourceBreakdownItem[] = [];
+  if (positiveSum > 0) {
+    if (positiveSum <= currentAmount) {
+      breakdown = positive.map((e) => ({
+        accountId: e.accountId,
+        accountName: e.accountName,
+        color: e.color,
+        amount: round2(e.net),
+      }));
+    } else {
+      // Scale proportionally so sum(breakdown) === currentAmount with zero centavo drift
+      let allocated = 0;
+      breakdown = positive.map((e, idx) => {
+        const amt =
+          idx === positive.length - 1
+            ? round2(Math.max(0, currentAmount - allocated))
+            : round2((e.net / positiveSum) * currentAmount);
+        allocated = round2(allocated + amt);
+        return {
+          accountId: e.accountId,
+          accountName: e.accountName,
+          color: e.color,
+          amount: amt,
+        };
+      });
+      breakdown = breakdown.filter((b) => b.amount > 0);
+    }
+  }
+
+  const fromAccountsTotal = round2(
+    breakdown.reduce((sum, b) => sum + b.amount, 0),
+  );
+  const externalSavedAmount = round2(
+    Math.max(0, currentAmount - fromAccountsTotal),
+  );
+
+  return {
+    sourceBreakdown: breakdown,
+    externalSavedAmount,
+    primaryAccountId: breakdown[0]?.accountId ?? null,
+  };
+}
+
 function sanitizePaymentUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -266,6 +375,12 @@ export class GoalsService implements OnApplicationBootstrap {
     const remainingAmount = isPurchased
       ? 0
       : round2(Math.max(0, targetAmount - currentAmount));
+    const effectiveStatus =
+      !isPurchased &&
+      goal.status === GoalStatus.COMPLETED &&
+      remainingAmount > 0
+        ? GoalStatus.ACTIVE
+        : goal.status;
     const progressPercent = isPurchased
       ? 100
       : targetAmount > 0
@@ -277,7 +392,7 @@ export class GoalsService implements OnApplicationBootstrap {
     const isOverdue =
       !isPurchased &&
       diffDays < 0 &&
-      goal.status === GoalStatus.ACTIVE &&
+      effectiveStatus === GoalStatus.ACTIVE &&
       remainingAmount > 0;
     const daysRemaining = Math.max(0, diffDays);
     const divisorDays = Math.max(1, daysRemaining);
@@ -293,6 +408,9 @@ export class GoalsService implements OnApplicationBootstrap {
         ? round2(Math.min(remainingAmount, requiredPerDay * 30))
         : 0;
 
+    const { sourceBreakdown, externalSavedAmount, primaryAccountId } =
+      computeGoalSourceBreakdown(goal.transactions, currentAmount, isPurchased);
+
     return {
       id: goal.id,
       name: goal.name,
@@ -305,7 +423,7 @@ export class GoalsService implements OnApplicationBootstrap {
       progressPercent,
       currency: goal.currency,
       targetDate: goal.targetDate,
-      status: goal.status,
+      status: effectiveStatus,
       priority: goal.priority,
       icon: goal.icon,
       color: goal.color,
@@ -314,6 +432,9 @@ export class GoalsService implements OnApplicationBootstrap {
       requiredPerDay,
       requiredPerWeek,
       requiredPerMonth,
+      sourceBreakdown,
+      externalSavedAmount,
+      primaryAccountId,
       contributionsCount: goal.transactions.length,
       recentContributions: goal.transactions
         .sort((a, b) => b.date.getTime() - a.date.getTime())
@@ -756,12 +877,18 @@ export class GoalsService implements OnApplicationBootstrap {
         : existing.targetAmount;
 
     let nextStatus = dto.status ?? existing.status;
-    if (
-      dto.status === undefined &&
-      existing.currentAmount.gte(nextTarget) &&
-      existing.status === GoalStatus.ACTIVE
-    ) {
-      nextStatus = GoalStatus.COMPLETED;
+    if (dto.status === undefined && !existing.purchasedAt) {
+      if (
+        existing.currentAmount.gte(nextTarget) &&
+        existing.status === GoalStatus.ACTIVE
+      ) {
+        nextStatus = GoalStatus.COMPLETED;
+      } else if (
+        existing.currentAmount.lt(nextTarget) &&
+        existing.status === GoalStatus.COMPLETED
+      ) {
+        nextStatus = GoalStatus.ACTIVE;
+      }
     }
 
     const updated = await this.prisma.goal.update({
@@ -895,7 +1022,18 @@ export class GoalsService implements OnApplicationBootstrap {
     const amount = new Prisma.Decimal(dto.amount);
 
     return this.prisma.$transaction(async (tx) => {
-      const goal = await tx.goal.findFirst({ where: { id: goalId, userId } });
+      const goal = await tx.goal.findFirst({
+        where: { id: goalId, userId },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
+              },
+            },
+          },
+        },
+      });
       if (!goal) {
         throw new NotFoundException('Objetivo no encontrado.');
       }
@@ -910,7 +1048,96 @@ export class GoalsService implements OnApplicationBootstrap {
         );
       }
 
-      if (dto.accountId) {
+      if (dto.returnToOrigin) {
+        const { sourceBreakdown } = computeGoalSourceBreakdown(
+          goal.transactions,
+          toNumber(goal.currentAmount),
+          false,
+        );
+
+        const totalFromAccounts = round2(
+          sourceBreakdown.reduce((sum, b) => sum + b.amount, 0),
+        );
+        const amountNum = toNumber(amount);
+        const toDistribute = round2(Math.min(amountNum, totalFromAccounts));
+
+        if (toDistribute > 0 && sourceBreakdown.length > 0) {
+          const allocations: Array<{
+            accountId: string;
+            accountName: string;
+            amount: number;
+          }> = [];
+
+          if (toDistribute >= totalFromAccounts) {
+            for (const entry of sourceBreakdown) {
+              allocations.push({
+                accountId: entry.accountId,
+                accountName: entry.accountName,
+                amount: entry.amount,
+              });
+            }
+          } else {
+            let allocated = 0;
+            for (let i = 0; i < sourceBreakdown.length; i += 1) {
+              const entry = sourceBreakdown[i];
+              const share =
+                i === sourceBreakdown.length - 1
+                  ? round2(Math.max(0, toDistribute - allocated))
+                  : round2((entry.amount / totalFromAccounts) * toDistribute);
+              allocated = round2(allocated + share);
+              if (share > 0) {
+                allocations.push({
+                  accountId: entry.accountId,
+                  accountName: entry.accountName,
+                  amount: share,
+                });
+              }
+            }
+          }
+
+          for (const alloc of allocations) {
+            const account = await tx.account.findFirst({
+              where: { id: alloc.accountId, userId },
+            });
+            if (!account) {
+              throw new NotFoundException(
+                `La cuenta original "${alloc.accountName}" ya no existe. Elige una cuenta destino manual.`,
+              );
+            }
+            if (account.isArchived) {
+              throw new BadRequestException(
+                `La cuenta original "${account.name}" está archivada. Restáurala o elige otra cuenta destino.`,
+              );
+            }
+            if (account.currency !== goal.currency) {
+              throw new BadRequestException(
+                `El objetivo está en ${goal.currency}, pero "${account.name}" está en ${account.currency}.`,
+              );
+            }
+
+            const decAmt = new Prisma.Decimal(alloc.amount);
+            await tx.account.update({
+              where: { id: account.id },
+              data: { currentBalance: { increment: decAmt } },
+            });
+
+            await tx.transaction.create({
+              data: {
+                userId,
+                type: TransactionType.INCOME,
+                scope: TransactionScope.TRANSFER,
+                amount: decAmt,
+                currency: goal.currency,
+                accountId: account.id,
+                goalId: goal.id,
+                description: `Retiro de objetivo: ${goal.name}`,
+                notes:
+                  dto.notes?.trim() || 'Devuelto a cuenta de origen del ahorro',
+              },
+            });
+          }
+        }
+      } else if (dto.accountId) {
         const account = await tx.account.findFirst({
           where: { id: dto.accountId, userId },
         });
@@ -970,7 +1197,7 @@ export class GoalsService implements OnApplicationBootstrap {
       });
 
       return this.formatGoal(updated, new Date(), timeZone);
-    });
+    }, TX_OPTIONS);
   }
 
   async spend(
@@ -1130,16 +1357,217 @@ export class GoalsService implements OnApplicationBootstrap {
     });
   }
 
-  async removeGoal(userId: string, goalId: string) {
-    const goal = await this.prisma.goal.findFirst({
-      where: { id: goalId, userId },
-    });
-    if (!goal) {
-      throw new NotFoundException('Objetivo no encontrado.');
-    }
+  async unspend(userId: string, goalId: string, timeZone?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const goal = await tx.goal.findFirst({
+        where: { id: goalId, userId },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: {
+                  id: true,
+                  name: true,
+                  currency: true,
+                  color: true,
+                  type: true,
+                  currentBalance: true,
+                },
+              },
+            },
+            orderBy: [{ createdAt: 'desc' }],
+          },
+        },
+      });
 
-    await this.prisma.goal.delete({ where: { id: goalId } });
-    return { deleted: true, id: goalId };
+      if (!goal) {
+        throw new NotFoundException('Objetivo no encontrado.');
+      }
+      if (!goal.purchasedAt) {
+        throw new BadRequestException(
+          'Este objetivo no está marcado como comprado.',
+        );
+      }
+
+      const purchasedMs = goal.purchasedAt.getTime();
+      const windowStartMs = purchasedMs - 15_000;
+      const actual = goal.spentAmount ?? new Prisma.Decimal(0);
+
+      const settlementTx = goal.transactions.find(
+        (t) =>
+          t.createdAt.getTime() >= windowStartMs &&
+          ((t.type === TransactionType.INCOME &&
+            t.scope === TransactionScope.TRANSFER &&
+            t.description.startsWith('Vuelto de objetivo:')) ||
+            (t.type === TransactionType.EXPENSE &&
+              t.scope === TransactionScope.PERSONAL &&
+              t.description.startsWith('Diferencia compra objetivo:'))),
+      );
+
+      let restoredSaved = actual;
+      let reversedNote: string | null = null;
+
+      if (settlementTx) {
+        const isSurplus =
+          settlementTx.type === TransactionType.INCOME &&
+          settlementTx.scope === TransactionScope.TRANSFER;
+
+        if (isSurplus) {
+          if (
+            settlementTx.account.type !== AccountType.CREDIT_CARD &&
+            settlementTx.account.currentBalance.lt(settlementTx.amount)
+          ) {
+            throw new BadRequestException(
+              `No se puede deshacer la compra porque "${settlementTx.account.name}" no tiene saldo suficiente para revertir el vuelto de ${toNumber(settlementTx.amount)} ${goal.currency === Currency.USD ? 'USD' : 'Bs'}.`,
+            );
+          }
+          await tx.account.update({
+            where: { id: settlementTx.accountId },
+            data: { currentBalance: { decrement: settlementTx.amount } },
+          });
+          await tx.transaction.delete({ where: { id: settlementTx.id } });
+          restoredSaved = actual.add(settlementTx.amount);
+          reversedNote = `Se revirtió el vuelto de ${toNumber(settlementTx.amount)} ${goal.currency === Currency.USD ? 'USD' : 'Bs'} en "${settlementTx.account.name}".`;
+        } else {
+          await tx.account.update({
+            where: { id: settlementTx.accountId },
+            data: { currentBalance: { increment: settlementTx.amount } },
+          });
+          await tx.transaction.delete({ where: { id: settlementTx.id } });
+          restoredSaved = Prisma.Decimal.max(
+            new Prisma.Decimal(0),
+            actual.sub(settlementTx.amount),
+          );
+          reversedNote = `Se devolvió la diferencia de ${toNumber(settlementTx.amount)} ${goal.currency === Currency.USD ? 'USD' : 'Bs'} a "${settlementTx.account.name}".`;
+        }
+      } else {
+        // Compute net contributions in case user spent less without returning surplus to an account
+        let netContribs = 0;
+        for (const t of goal.transactions) {
+          if (t.type === TransactionType.GOAL_CONTRIBUTION) {
+            netContribs = round2(netContribs + toNumber(t.amount));
+          } else if (
+            t.type === TransactionType.INCOME &&
+            t.scope === TransactionScope.TRANSFER
+          ) {
+            netContribs = round2(netContribs - toNumber(t.amount));
+          }
+        }
+        if (netContribs > toNumber(actual)) {
+          restoredSaved = new Prisma.Decimal(netContribs);
+        }
+      }
+
+      const nextStatus = restoredSaved.gte(goal.targetAmount)
+        ? GoalStatus.COMPLETED
+        : GoalStatus.ACTIVE;
+
+      const updated = await tx.goal.update({
+        where: { id: goal.id },
+        data: {
+          currentAmount: restoredSaved,
+          spentAmount: null,
+          purchasedAt: null,
+          status: nextStatus,
+        },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
+              },
+            },
+          },
+        },
+      });
+
+      return {
+        goal: this.formatGoal(updated, new Date(), timeZone),
+        restoredAmount: toNumber(restoredSaved),
+        reversedNote,
+      };
+    }, TX_OPTIONS);
+  }
+
+  async removeGoal(
+    userId: string,
+    goalId: string,
+    returnToOrigin = false,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const goal = await tx.goal.findFirst({
+        where: { id: goalId, userId },
+        include: {
+          transactions: {
+            include: {
+              account: {
+                select: { id: true, name: true, currency: true, color: true },
+              },
+            },
+          },
+        },
+      });
+      if (!goal) {
+        throw new NotFoundException('Objetivo no encontrado.');
+      }
+
+      let returnedTotal = 0;
+      const returnedAccounts: Array<{ accountName: string; amount: number }> =
+        [];
+
+      if (returnToOrigin && !goal.purchasedAt && goal.currentAmount.gt(0)) {
+        const { sourceBreakdown } = computeGoalSourceBreakdown(
+          goal.transactions,
+          toNumber(goal.currentAmount),
+          false,
+        );
+
+        for (const entry of sourceBreakdown) {
+          const account = await tx.account.findFirst({
+            where: { id: entry.accountId, userId },
+          });
+          if (!account || account.isArchived) {
+            throw new BadRequestException(
+              `No se puede devolver automáticamente a "${entry.accountName}" porque fue archivada o eliminada. Usa primero "Retirar a cuenta" hacia una cuenta activa.`,
+            );
+          }
+
+          const decAmt = new Prisma.Decimal(entry.amount);
+          await tx.account.update({
+            where: { id: account.id },
+            data: { currentBalance: { increment: decAmt } },
+          });
+
+          await tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.INCOME,
+              scope: TransactionScope.TRANSFER,
+              amount: decAmt,
+              currency: goal.currency,
+              accountId: account.id,
+              goalId: null,
+              description: `Ahorro devuelto (objetivo eliminado): ${goal.name}`,
+              notes: 'Devuelto automáticamente a su cuenta de origen',
+            },
+          });
+
+          returnedTotal = round2(returnedTotal + entry.amount);
+          returnedAccounts.push({
+            accountName: account.name,
+            amount: entry.amount,
+          });
+        }
+      }
+
+      await tx.goal.delete({ where: { id: goalId } });
+      return {
+        deleted: true,
+        id: goalId,
+        returnedTotal,
+        returnedAccounts,
+      };
+    }, TX_OPTIONS);
   }
 
   // ==========================================
@@ -1193,12 +1621,30 @@ export class GoalsService implements OnApplicationBootstrap {
     userId: string,
     id: string,
     dto: UpdateRecurringExpenseDto,
+    timeZone?: string,
   ) {
     const existing = await this.prisma.recurringExpense.findFirst({
       where: { id, userId },
     });
     if (!existing) {
       throw new NotFoundException('Servicio / gasto fijo no encontrado.');
+    }
+
+    let syncedNextDueDate: Date | undefined = undefined;
+    if (dto.nextDueDate !== undefined) {
+      syncedNextDueDate = new Date(dto.nextDueDate);
+    } else if (
+      dto.dayOfMonth !== undefined &&
+      dto.dayOfMonth !== existing.dayOfMonth
+    ) {
+      const tz = timeZone || 'America/La_Paz';
+      const parts = getWallClockParts(existing.nextDueDate, tz);
+      syncedNextDueDate = buildMonthlyDueDate(
+        parts.year,
+        parts.month,
+        dto.dayOfMonth,
+        tz,
+      );
     }
 
     const updated = await this.prisma.recurringExpense.update({
@@ -1212,8 +1658,8 @@ export class GoalsService implements OnApplicationBootstrap {
           ? { billingType: dto.billingType }
           : {}),
         ...(dto.dayOfMonth !== undefined ? { dayOfMonth: dto.dayOfMonth } : {}),
-        ...(dto.nextDueDate !== undefined
-          ? { nextDueDate: new Date(dto.nextDueDate) }
+        ...(syncedNextDueDate !== undefined
+          ? { nextDueDate: syncedNextDueDate }
           : {}),
         ...(dto.paymentUrl !== undefined
           ? { paymentUrl: sanitizePaymentUrl(dto.paymentUrl) }

@@ -313,8 +313,8 @@ export default function DashboardLayout({
         case "/transactions":
           prefetchApi("/accounts");
           prefetchApi("/categories");
-          prefetchApi("/transactions?period=month&scope=ALL&limit=60");
-          prefetchApi(`/transactions/analytics?period=month&currency=${cur}&scope=PERSONAL`);
+          prefetchApi("/transactions?period=today&scope=ALL&limit=60");
+          prefetchApi(`/transactions/analytics?period=today&currency=${cur}&scope=PERSONAL`);
           break;
         case "/categories":
           prefetchApi("/categories");

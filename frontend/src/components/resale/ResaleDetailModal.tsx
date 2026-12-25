@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Layers, Package, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Layers, Package, RotateCcw, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type { ResaleItem } from "@/types/finance";
@@ -237,8 +237,14 @@ export function ResaleDetailModal({
                         <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                           {sale.quantity}x
                         </span>
+                        {sale.isTradeIn && (
+                          <span className="inline-flex items-center gap-1 rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-300">
+                            <ArrowLeftRight className="h-2.5 w-2.5" />
+                            Permuta
+                          </span>
+                        )}
                         <span className="text-xs font-semibold text-white">
-                          Vendido en{" "}
+                          {sale.isTradeIn ? "Operación" : "Vendido en"}{" "}
                           {formatMoney(sale.salePrice, sale.currency, privacyMode)}
                         </span>
                         {sale.quantity > 1 && (
@@ -253,6 +259,45 @@ export function ResaleDetailModal({
                           </span>
                         )}
                       </div>
+                      {sale.isTradeIn && (sale.tradeInValue ?? 0) > 0 && (
+                        <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-md border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-200">
+                          <span>
+                            Recibido en stock:{" "}
+                            <strong>
+                              {sale.tradeInItem?.name ?? "Equipo permutado"}
+                            </strong>{" "}
+                            (
+                            {formatMoney(
+                              sale.tradeInValue ?? 0,
+                              sale.currency,
+                              privacyMode,
+                            )}
+                            )
+                          </span>
+                          {(sale.cashPaidExtra ?? 0) > 0 ? (
+                            <span className="text-amber-300">
+                              · Aumentaste{" "}
+                              {formatMoney(
+                                sale.cashPaidExtra ?? 0,
+                                sale.currency,
+                                privacyMode,
+                              )}
+                            </span>
+                          ) : (sale.cashReceived ?? 0) > 0 ? (
+                            <span className="text-emerald-300">
+                              · +
+                              {formatMoney(
+                                sale.cashReceived ?? 0,
+                                sale.currency,
+                                privacyMode,
+                              )}{" "}
+                              en dinero
+                            </span>
+                          ) : (
+                            <span>· Mano a mano</span>
+                          )}
+                        </p>
+                      )}
                       <p className="mt-0.5 text-[11px] text-slate-400">
                         {sale.paymentSplits && sale.paymentSplits.length > 1 ? (
                           <span className="inline-flex flex-wrap items-center gap-1">
@@ -272,9 +317,15 @@ export function ResaleDetailModal({
                               </span>
                             ))}
                           </span>
-                        ) : (
+                        ) : sale.saleAccount ? (
                           <span style={{ color: sale.saleAccount.color }}>
                             {sale.saleAccount.name}
+                          </span>
+                        ) : (
+                          <span className="text-violet-300">
+                            {(sale.cashPaidExtra ?? 0) > 0
+                              ? "Permuta con aumento propio"
+                              : "Permuta mano a mano (sin efectivo)"}
                           </span>
                         )}
                         {sale.buyerName ? ` · Compró: ${sale.buyerName}` : ""} ·{" "}

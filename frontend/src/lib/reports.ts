@@ -1525,8 +1525,25 @@ function buildInventorySheets(
     }
 
     for (const s of it.sales ?? []) {
+      const accountLabel =
+        s.paymentSplits && s.paymentSplits.length > 1
+          ? s.paymentSplits
+              .map((sp) => `${sp.accountName} (${sp.amount})`)
+              .join(" + ")
+          : s.saleAccount?.name ||
+            (s.isTradeIn
+              ? (s.cashPaidExtra ?? 0) > 0
+                ? "Permuta (aumento propio)"
+                : "Permuta mano a mano"
+              : "—");
+
+      const tradeSuffix =
+        s.isTradeIn && (s.tradeInValue ?? 0) > 0
+          ? ` [Permuta: ${s.tradeInItem?.name ?? "Equipo"} (${s.tradeInValue})]`
+          : "";
+
       partialSalesRows.push({
-        product: it.name,
+        product: `${it.name}${tradeSuffix}`,
         date: formatDateOnly(s.saleDate),
         time: formatTimeOnly(s.saleDate),
         qty: s.quantity,
@@ -1536,7 +1553,7 @@ function buildInventorySheets(
         deliveryCost: s.deliveryCost,
         netProfit: s.netProfit,
         roi: s.roiPercent / 100,
-        account: s.saleAccount.name,
+        account: accountLabel,
         buyer: s.buyerName?.trim() ? s.buyerName.trim() : "—",
         cur: CURRENCY_SHORT[s.currency] || s.currency,
       });

@@ -1,8 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   CheckCircle2,
+  ImagePlus,
+  Loader2,
+  Package,
   Plus,
   Sparkles,
   Split,
@@ -12,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatMoney, toLocalDateTimeInput } from "@/lib/format";
+import { uploadResalePhoto } from "@/lib/storage";
 import type { AccountItem, ResaleItem } from "@/types/finance";
 
 interface SellItemModalProps {
@@ -26,6 +31,8 @@ interface SaleSplitDraft {
   accountId: string;
   amount: string;
 }
+
+type TradeInCashMode = "RECEIVE" | "EVEN" | "PAY";
 
 export function SellItemModal({
   item,
@@ -50,11 +57,28 @@ export function SellItemModal({
     [matchingAccounts],
   );
 
+  // Mode: normal cash sale vs. Permuta / Parte de pago (Trade-In)
+  const [isTradeIn, setIsTradeIn] = useState(false);
+  const [tradeInCashMode, setTradeInCashMode] =
+    useState<TradeInCashMode>("RECEIVE");
+  const [tradeInName, setTradeInName] = useState("");
+  const [tradeInValue, setTradeInValue] = useState("");
+  const [tradeInQty, setTradeInQty] = useState("1");
+  const [tradeInStatus, setTradeInStatus] = useState<
+    "IN_STOCK" | "IN_REPAIR" | "RESERVED"
+  >("IN_STOCK");
+  const [tradeInNotes, setTradeInNotes] = useState("");
+  const [tradeInImageUrl, setTradeInImageUrl] = useState<string | null>(null);
+  const [uploadingTradePhoto, setUploadingTradePhoto] = useState(false);
+
+  // Cash side (for normal sale -> salePrice; for tradeIn RECEIVE -> cash received; for tradeIn PAY -> cash paid extra)
   const [sellQuantity, setSellQuantity] = useState("1");
   const [salePrice, setSalePrice] = useState("");
+  const [tradeInCashAmount, setTradeInCashAmount] = useState("");
   const [saleAccountId, setSaleAccountId] = useState("");
-  const [splitSale, setSplitSale] = useState(false);
-  const [saleSplits, setSaleSplits] = useState<SaleSplitDraft[]>([]);
+  const [splitCash, setSplitCash] = useState(false);
+  const [cashSplits, setCashSplits] = useState<SaleSplitDraft[]>([]);
+
   const [buyerName, setBuyerName] = useState("");
   const [notes, setNotes] = useState("");
   const [saleDateValue, setSaleDateValue] = useState("");
@@ -68,10 +92,19 @@ export function SellItemModal({
   useEffect(() => {
     if (!item) return;
     setError(null);
+    setIsTradeIn(false);
+    setTradeInCashMode("RECEIVE");
+    setTradeInName("");
+    setTradeInValue("");
+    setTradeInQty("1");
+    setTradeInStatus("IN_STOCK");
+    setTradeInNotes("");
+    setTradeInImageUrl(null);
     setSellQuantity("1");
     setSalePrice("");
-    setSplitSale(false);
-    setSaleSplits([]);
+    setTradeInCashAmount("");
+    setSplitCash(false);
+    setCashSplits([]);
     setBuyerName("");
     setNotes("");
     setSaleDateValue(toLocalDateTimeInput());
@@ -91,12 +124,42 @@ export function SellItemModal({
     Math.max(1, Math.floor(Number(sellQuantity) || 1)),
   );
 
-  const numSale = Number(salePrice);
+  const numNormalSale = Number(salePrice);
+  const numTradeInVal = Number(tradeInValue);
+  const safeTradeInVal =
+    Number.isFinite(numTradeInVal) && numTradeInVal > 0 ? numTradeInVal : 0;
+  const numTradeCash = Number(tradeInCashAmount);
+  const safeTradeCash =
+    Number.isFinite(numTradeCash) && numTradeCash > 0 ? numTradeCash : 0;
+
+  // Cash amount that actually moves in/out of accounts
+  const cashMovingAmount = !isTradeIn
+    ? Number.isFinite(numNormalSale) && numNormalSale > 0
+      ? numNormalSale
+      : 0
+    : tradeInCashMode === "EVEN"
+      ? 0
+      : safeTradeCash;
+
+  // Realized total sale value of the item being sold
+  const effectiveSaleValue = !isTradeIn
+    ? cashMovingAmount
+    : tradeInCashMode === "RECEIVE"
+      ? Number((safeTradeInVal + safeTradeCash).toFixed(2))
+      : tradeInCashMode === "EVEN"
+        ? safeTradeInVal
+        : Number((safeTradeInVal - safeTradeCash).toFixed(2));
+
+  const hasValidDeal = !isTradeIn
+    ? cashMovingAmount > 0
+    : safeTradeInVal > 0 &&
+      effectiveSaleValue > 0 &&
+      (tradeInCashMode === "EVEN" || safeTradeCash > 0);
+
   const numDelivery = includeDelivery ? Number(deliveryAmount) : 0;
   const safeDelivery =
     Number.isFinite(numDelivery) && numDelivery > 0 ? numDelivery : 0;
 
-  // Exact allocated cost basis matching backend zero-drift math
   const allocatedCostForThisSale = item
     ? qtyToSell >= maxQty
       ? item.remainingCapitalInStock
@@ -106,39 +169,42 @@ export function SellItemModal({
   const finalCostForThisSale = Number(
     (allocatedCostForThisSale + safeDelivery).toFixed(2),
   );
-  const hasValidSale = Number.isFinite(numSale) && numSale > 0;
-  const unitSalePreview = hasValidSale
-    ? Number((numSale / qtyToSell).toFixed(2))
+  const unitSalePreview = hasValidDeal
+    ? Number((effectiveSaleValue / qtyToSell).toFixed(2))
     : 0;
-  const projectedProfit = hasValidSale
-    ? Number((numSale - finalCostForThisSale).toFixed(2))
+  const projectedProfit = hasValidDeal
+    ? Number((effectiveSaleValue - finalCostForThisSale).toFixed(2))
     : 0;
   const projectedRoi =
-    hasValidSale && finalCostForThisSale > 0
+    hasValidDeal && finalCostForThisSale > 0
       ? Number(((projectedProfit / finalCostForThisSale) * 100).toFixed(1))
       : 0;
 
   const splitSum = useMemo(
     () =>
       Number(
-        saleSplits
+        cashSplits
           .reduce((sum, r) => {
             const n = Number(r.amount);
             return sum + (Number.isFinite(n) && n > 0 ? n : 0);
           }, 0)
           .toFixed(2),
       ),
-    [saleSplits],
+    [cashSplits],
   );
-  const splitRemaining = hasValidSale
-    ? Number((numSale - splitSum).toFixed(2))
-    : 0;
-  const splitMatches = hasValidSale && Math.abs(splitRemaining) <= 0.01;
+  const splitRemaining =
+    cashMovingAmount > 0
+      ? Number((cashMovingAmount - splitSum).toFixed(2))
+      : 0;
+  const splitMatches =
+    cashMovingAmount > 0 && Math.abs(splitRemaining) <= 0.01;
 
   if (!item) return null;
 
+  // 1-click smart profit-split rule (normal sales only — clear capital vs. profit split)
   const canSmartProfitSplit =
-    hasValidSale &&
+    !isTradeIn &&
+    hasValidDeal &&
     projectedProfit > 0 &&
     Boolean(businessAccount) &&
     Boolean(personalAccount);
@@ -147,26 +213,47 @@ export function SellItemModal({
     ? Number((projectedProfit * 0.5).toFixed(2))
     : 0;
   const halfProfitBusiness = canSmartProfitSplit
-    ? Number((numSale - halfProfitPersonal).toFixed(2))
+    ? Number((cashMovingAmount - halfProfitPersonal).toFixed(2))
     : 0;
-
   const fullProfitPersonal = canSmartProfitSplit
     ? Number(projectedProfit.toFixed(2))
     : 0;
   const fullProfitBusiness = canSmartProfitSplit
-    ? Number((numSale - fullProfitPersonal).toFixed(2))
+    ? Number((cashMovingAmount - fullProfitPersonal).toFixed(2))
     : 0;
 
+  const isPayingExtra = isTradeIn && tradeInCashMode === "PAY";
+  const needsCashAccounts =
+    !isTradeIn || tradeInCashMode === "RECEIVE" || tradeInCashMode === "PAY";
+
+  async function handleTradePhotoChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setUploadingTradePhoto(true);
+    try {
+      const url = await uploadResalePhoto(file);
+      setTradeInImageUrl(url);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo subir la foto.",
+      );
+    } finally {
+      setUploadingTradePhoto(false);
+      e.target.value = "";
+    }
+  }
+
   function applySmartProfitSplit(profitRatioToPersonal: 0.5 | 1) {
-    if (!businessAccount || !personalAccount || !hasValidSale) return;
+    if (!businessAccount || !personalAccount || cashMovingAmount <= 0) return;
     const personalAmt = Number(
       (projectedProfit * profitRatioToPersonal).toFixed(2),
     );
-    const businessAmt = Number((numSale - personalAmt).toFixed(2));
+    const businessAmt = Number((cashMovingAmount - personalAmt).toFixed(2));
     if (personalAmt <= 0 || businessAmt <= 0) return;
 
-    setSplitSale(true);
-    setSaleSplits([
+    setSplitCash(true);
+    setCashSplits([
       {
         id: `ss-biz-${Date.now()}`,
         accountId: businessAccount.id,
@@ -187,19 +274,19 @@ export function SellItemModal({
       matchingAccounts[0];
     const second =
       matchingAccounts.find((a) => a.id !== first.id) ?? matchingAccounts[1];
-    setSplitSale(true);
-    setSaleSplits([
+    setSplitCash(true);
+    setCashSplits([
       { id: `ss-1-${Date.now()}`, accountId: first.id, amount: "" },
       { id: `ss-2-${Date.now()}`, accountId: second.id, amount: "" },
     ]);
   }
 
   function disableSplit() {
-    if (saleSplits[0]?.accountId) {
-      setSaleAccountId(saleSplits[0].accountId);
+    if (cashSplits[0]?.accountId) {
+      setSaleAccountId(cashSplits[0].accountId);
     }
-    setSplitSale(false);
-    setSaleSplits([]);
+    setSplitCash(false);
+    setCashSplits([]);
   }
 
   function updateSplitRow(
@@ -207,30 +294,30 @@ export function SellItemModal({
     field: "accountId" | "amount",
     value: string,
   ) {
-    setSaleSplits((prev) =>
+    setCashSplits((prev) =>
       prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
     );
   }
 
   function fillRemainderIntoRow(id: string) {
-    if (!hasValidSale) return;
-    const othersSum = saleSplits.reduce((sum, row) => {
+    if (cashMovingAmount <= 0) return;
+    const othersSum = cashSplits.reduce((sum, row) => {
       if (row.id === id) return sum;
       const n = Number(row.amount);
       return sum + (Number.isFinite(n) && n > 0 ? n : 0);
     }, 0);
-    const rem = Number(Math.max(0, numSale - othersSum).toFixed(2));
+    const rem = Number(Math.max(0, cashMovingAmount - othersSum).toFixed(2));
     if (rem > 0) {
       updateSplitRow(id, "amount", String(rem));
     }
   }
 
   function addSplitRow() {
-    const used = new Set(saleSplits.map((r) => r.accountId));
+    const used = new Set(cashSplits.map((r) => r.accountId));
     const nextAcc =
       matchingAccounts.find((a) => !used.has(a.id)) ?? matchingAccounts[0];
     if (!nextAcc) return;
-    setSaleSplits((prev) => [
+    setCashSplits((prev) => [
       ...prev,
       {
         id: `ss-${Date.now()}-${Math.random()}`,
@@ -241,10 +328,10 @@ export function SellItemModal({
   }
 
   function removeSplitRow(id: string) {
-    setSaleSplits((prev) => {
+    setCashSplits((prev) => {
       const next = prev.filter((r) => r.id !== id);
       if (next.length < 2) {
-        setSplitSale(false);
+        setSplitCash(false);
         return [];
       }
       return next;
@@ -256,39 +343,73 @@ export function SellItemModal({
     if (!item) return;
     setError(null);
 
-    if (!hasValidSale) {
-      setError("Ingresa un precio de venta mayor a 0.");
-      return;
-    }
     if (qtyToSell < 1 || qtyToSell > maxQty) {
       setError(`Solo quedan ${maxQty} unidad(es) disponibles para vender.`);
       return;
     }
 
-    let cleanedSplits: Array<{ accountId: string; amount: number }> = [];
-    if (splitSale) {
-      cleanedSplits = saleSplits
-        .filter((r) => r.accountId && Number(r.amount) > 0)
-        .map((r) => ({
-          accountId: r.accountId,
-          amount: Number(Number(r.amount).toFixed(2)),
-        }));
-      if (cleanedSplits.length === 0) {
-        setError("Ingresa el monto recibido en cada cuenta.");
+    if (isTradeIn) {
+      if (tradeInName.trim().length < 2) {
+        setError("Escribe el nombre del producto que recibes en permuta.");
         return;
       }
-      const totalSplit = Number(
-        cleanedSplits.reduce((s, r) => s + r.amount, 0).toFixed(2),
-      );
-      if (Math.abs(totalSplit - numSale) > 0.01) {
+      if (safeTradeInVal <= 0) {
+        setError("Ingresa el valor acordado del producto que recibes.");
+        return;
+      }
+      if (tradeInCashMode === "RECEIVE" && safeTradeCash <= 0) {
         setError(
-          `La suma del cobro dividido (${formatMoney(totalSplit, item.currency)}) debe coincidir con el precio de venta (${formatMoney(numSale, item.currency)}).`,
+          'Ingresa cuánto dinero te aumenta el cliente (o elige "Mano a mano").',
         );
         return;
       }
-    } else if (!saleAccountId) {
-      setError("Selecciona la cuenta donde entró el pago.");
+      if (tradeInCashMode === "PAY") {
+        if (safeTradeCash <= 0) {
+          setError("Ingresa cuánto dinero aumentas de tu bolsillo.");
+          return;
+        }
+        if (safeTradeCash >= safeTradeInVal) {
+          setError(
+            "El valor del equipo que recibes debe ser mayor al dinero que aumentas.",
+          );
+          return;
+        }
+      }
+    } else if (cashMovingAmount <= 0) {
+      setError("Ingresa un precio de venta mayor a 0.");
       return;
+    }
+
+    let cleanedSplits: Array<{ accountId: string; amount: number }> = [];
+    if (needsCashAccounts && cashMovingAmount > 0) {
+      if (splitCash) {
+        cleanedSplits = cashSplits
+          .filter((r) => r.accountId && Number(r.amount) > 0)
+          .map((r) => ({
+            accountId: r.accountId,
+            amount: Number(Number(r.amount).toFixed(2)),
+          }));
+        if (cleanedSplits.length === 0) {
+          setError("Ingresa el monto correspondiente en cada cuenta.");
+          return;
+        }
+        const totalSplit = Number(
+          cleanedSplits.reduce((s, r) => s + r.amount, 0).toFixed(2),
+        );
+        if (Math.abs(totalSplit - cashMovingAmount) > 0.01) {
+          setError(
+            `La suma dividida (${formatMoney(totalSplit, item.currency)}) debe coincidir con el monto en dinero (${formatMoney(cashMovingAmount, item.currency)}).`,
+          );
+          return;
+        }
+      } else if (!saleAccountId) {
+        setError(
+          isPayingExtra
+            ? "Selecciona la cuenta desde donde pagas tu aumento."
+            : "Selecciona la cuenta donde entró el pago.",
+        );
+        return;
+      }
     }
 
     if (includeDelivery && safeDelivery <= 0) {
@@ -296,46 +417,86 @@ export function SellItemModal({
       return;
     }
 
+    const parsedTradeQty = Math.max(1, Math.floor(Number(tradeInQty) || 1));
+
+    const payload: Record<string, unknown> = {
+      quantity: qtyToSell,
+      salePrice: Number(effectiveSaleValue.toFixed(2)),
+      ...(buyerName.trim() ? { buyerName: buyerName.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(saleDateValue
+        ? { saleDate: new Date(saleDateValue).toISOString() }
+        : {}),
+      ...(includeDelivery && safeDelivery > 0
+        ? {
+            deliveryCost: {
+              amount: Number(safeDelivery.toFixed(2)),
+              accountId: deliveryAccountId,
+              description: deliveryDesc.trim() || "Pasajes entrega",
+            },
+          }
+        : {}),
+    };
+
+    if (isTradeIn) {
+      payload.tradeIn = {
+        name: tradeInName.trim(),
+        value: Number(safeTradeInVal.toFixed(2)),
+        quantity: parsedTradeQty,
+        status: tradeInStatus,
+        ...(tradeInImageUrl ? { imageUrl: tradeInImageUrl } : {}),
+        ...(tradeInNotes.trim() ? { notes: tradeInNotes.trim() } : {}),
+      };
+      payload.tradeInCashMode = tradeInCashMode;
+
+      if (tradeInCashMode === "RECEIVE") {
+        if (splitCash) {
+          payload.paymentSplits = cleanedSplits;
+        } else {
+          payload.saleAccountId = saleAccountId;
+        }
+      } else if (tradeInCashMode === "PAY") {
+        payload.cashPaidExtra = Number(safeTradeCash.toFixed(2));
+        if (splitCash) {
+          payload.cashPaidSplits = cleanedSplits;
+        } else {
+          payload.cashPaidAccountId = saleAccountId;
+        }
+      }
+    } else {
+      if (splitCash) {
+        payload.paymentSplits = cleanedSplits;
+      } else {
+        payload.saleAccountId = saleAccountId;
+      }
+    }
+
     setSubmitting(true);
     try {
       await apiFetch(`/resale/${item.id}/sell`, {
         method: "POST",
-        body: JSON.stringify({
-          quantity: qtyToSell,
-          salePrice: Number(numSale.toFixed(2)),
-          ...(splitSale
-            ? { paymentSplits: cleanedSplits }
-            : { saleAccountId }),
-          ...(buyerName.trim() ? { buyerName: buyerName.trim() } : {}),
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
-          ...(saleDateValue
-            ? { saleDate: new Date(saleDateValue).toISOString() }
-            : {}),
-          ...(includeDelivery && safeDelivery > 0
-            ? {
-                deliveryCost: {
-                  amount: Number(safeDelivery.toFixed(2)),
-                  accountId: deliveryAccountId,
-                  description: deliveryDesc.trim() || "Pasajes entrega",
-                },
-              }
-            : {}),
-        }),
+        body: JSON.stringify(payload),
       });
       const remainingAfter = maxQty - qtyToSell;
-      const splitSuffix =
-        splitSale && cleanedSplits.length > 1
-          ? ` (repartido en ${cleanedSplits.length} cuentas)`
-          : "";
-      onSold(
-        isMultiUnit
-          ? `¡Venta de ${qtyToSell}x "${item.name}" registrada${splitSuffix}! Ganancia: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}${remainingAfter > 0 ? ` · Quedan ${remainingAfter} en stock.` : " · Lote vendido por completo."}`
-          : `¡"${item.name}" vendido${splitSuffix}! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
-      );
+      if (isTradeIn) {
+        onSold(
+          `¡Permuta registrada! "${tradeInName.trim()}" entró a tu stock por ${formatMoney(safeTradeInVal, item.currency)} · Ganancia en "${item.name}": ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
+        );
+      } else {
+        const splitSuffix =
+          splitCash && cleanedSplits.length > 1
+            ? ` (en ${cleanedSplits.length} cuentas)`
+            : "";
+        onSold(
+          isMultiUnit
+            ? `¡Venta de ${qtyToSell}x "${item.name}" registrada${splitSuffix}! Ganancia: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}${remainingAfter > 0 ? ` · Quedan ${remainingAfter} en stock.` : " · Lote vendido por completo."}`
+            : `¡"${item.name}" vendido${splitSuffix}! Ganancia neta real: ${projectedProfit >= 0 ? "+" : ""}${formatMoney(projectedProfit, item.currency)}.`,
+        );
+      }
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "No se pudo registrar la venta.",
+        err instanceof Error ? err.message : "No se pudo registrar la operación.",
       );
     } finally {
       setSubmitting(false);
@@ -344,10 +505,12 @@ export function SellItemModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-800 bg-[#121826] p-5 shadow-2xl sm:p-6">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-white">Registrar venta</h2>
+            <h2 className="text-lg font-bold text-white">
+              {isTradeIn ? "Registrar permuta / parte de pago" : "Registrar venta"}
+            </h2>
             <p className="text-xs text-slate-400">
               {item.name} ·{" "}
               {isMultiUnit ? (
@@ -380,13 +543,46 @@ export function SellItemModal({
           </button>
         </div>
 
+        {/* Mode Switch: Venta normal vs. Permuta / Parte de pago */}
+        <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setIsTradeIn(false);
+              setError(null);
+            }}
+            className={`rounded-lg px-3 py-2 text-xs font-bold transition ${
+              !isTradeIn
+                ? "bg-emerald-500 text-slate-950"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Venta normal (dinero)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsTradeIn(true);
+              setError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
+              isTradeIn
+                ? "bg-violet-500 text-white preserve-white"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            Permuta / Parte de pago
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Quantity picker for multi-unit lots */}
           {isMultiUnit && (
             <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-sky-200">
-                  ¿Cuántas unidades estás vendiendo ahora?
+                  ¿Cuántas unidades estás entregando ahora?
                 </label>
                 <span className="text-[11px] text-sky-300">
                   Disponibles: {maxQty}
@@ -439,56 +635,223 @@ export function SellItemModal({
             </div>
           )}
 
-          <div className={`grid gap-3 ${splitSale ? "" : "sm:grid-cols-2"}`}>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                {qtyToSell > 1
-                  ? `Monto total cobrado por ${qtyToSell} unid. (${item.currency === "USD" ? "USD" : "Bs"})`
-                  : `Precio de venta (${item.currency === "USD" ? "USD" : "Bs"})`}
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                autoFocus
-                value={salePrice}
-                onChange={(e) => setSalePrice(e.target.value)}
-                placeholder={isMultiUnit ? "Ej. 450.00" : "Ej. 1550.00"}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
-              />
-              {qtyToSell > 1 && hasValidSale && (
-                <p className="mt-1 text-[11px] text-slate-400">
-                  Equivale a{" "}
-                  <span className="font-semibold text-sky-300">
-                    {formatMoney(unitSalePreview, item.currency)} c/u
-                  </span>
+          {/* TRADE-IN RECEIVED PRODUCT SECTION */}
+          {isTradeIn && (
+            <div className="space-y-3 rounded-xl border border-violet-500/35 bg-violet-500/10 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-violet-200">
+                  <Package className="h-4 w-4 text-violet-400" />
+                  Equipo que recibes en permuta (entra directo a tu stock)
                 </p>
-              )}
-            </div>
+              </div>
 
-            {!splitSale && (
+              <div className="grid gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-7">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    Nombre del equipo recibido
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={tradeInName}
+                    onChange={(e) => setTradeInName(e.target.value)}
+                    placeholder="Ej. Mando PlayStation 5"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    Valor de toma ({item.currency === "USD" ? "USD" : "Bs"})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={tradeInValue}
+                    onChange={(e) => setTradeInValue(e.target.value)}
+                    placeholder="Ej. 550.00"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-white outline-none focus:border-violet-400"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                    Cantidad
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="10000"
+                    value={tradeInQty}
+                    onChange={(e) => setTradeInQty(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-violet-400"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                    Estado al entrar a stock
+                  </label>
+                  <select
+                    value={tradeInStatus}
+                    onChange={(e) =>
+                      setTradeInStatus(
+                        e.target.value as "IN_STOCK" | "IN_REPAIR" | "RESERVED",
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white outline-none focus:border-violet-400"
+                  >
+                    <option value="IN_STOCK">En stock (Listo para vender)</option>
+                    <option value="IN_REPAIR">En reparación / limpieza</option>
+                    <option value="RESERVED">Reservado</option>
+                  </select>
+                </div>
+
+                <div className="flex items-end sm:col-span-4">
+                  <label className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-violet-400">
+                    {uploadingTradePhoto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-violet-400" />
+                    )}
+                    {tradeInImageUrl ? "Foto lista ✓" : "Foto (opc.)"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingTradePhoto}
+                      onChange={handleTradePhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={tradeInNotes}
+                  onChange={(e) => setTradeInNotes(e.target.value)}
+                  placeholder="Estado / detalles del equipo recibido (opcional)"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-violet-400"
+                />
+              </div>
+
+              {/* Cash Direction inside Trade-In */}
+              <div className="border-t border-violet-500/25 pt-3">
+                <p className="mb-2 text-[11px] font-semibold text-violet-200">
+                  ¿Cómo fue la diferencia en dinero?
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "RECEIVE", label: "Cliente aumenta" },
+                      { id: "EVEN", label: "Mano a mano (0)" },
+                      { id: "PAY", label: "Yo aumento" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setTradeInCashMode(opt.id);
+                        if (opt.id === "EVEN") {
+                          setTradeInCashAmount("");
+                          setSplitCash(false);
+                          setCashSplits([]);
+                        }
+                      }}
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                        tradeInCashMode === opt.id
+                          ? "border-violet-400 bg-violet-500/25 text-white"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CASH AMOUNT & SINGLE ACCOUNT PICKER */}
+          {needsCashAccounts && (
+            <div className={`grid gap-3 ${splitCash ? "" : "sm:grid-cols-2"}`}>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Cuenta donde entra el dinero
+                  {!isTradeIn
+                    ? qtyToSell > 1
+                      ? `Monto total cobrado por ${qtyToSell} unid. (${item.currency === "USD" ? "USD" : "Bs"})`
+                      : `Precio de venta (${item.currency === "USD" ? "USD" : "Bs"})`
+                    : tradeInCashMode === "RECEIVE"
+                      ? `Dinero que te aumenta el cliente (${item.currency === "USD" ? "USD" : "Bs"})`
+                      : `Dinero que TÚ aumentas (${item.currency === "USD" ? "USD" : "Bs"})`}
                 </label>
-                <select
-                  value={saleAccountId}
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
                   required
-                  onChange={(e) => setSaleAccountId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-                >
-                  {matchingAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
-                    </option>
-                  ))}
-                </select>
+                  autoFocus={!isTradeIn}
+                  value={isTradeIn ? tradeInCashAmount : salePrice}
+                  onChange={(e) =>
+                    isTradeIn
+                      ? setTradeInCashAmount(e.target.value)
+                      : setSalePrice(e.target.value)
+                  }
+                  placeholder={
+                    isTradeIn
+                      ? tradeInCashMode === "RECEIVE"
+                        ? "Ej. 1350.00"
+                        : "Ej. 700.00"
+                      : isMultiUnit
+                        ? "Ej. 450.00"
+                        : "Ej. 1550.00"
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-emerald-500"
+                />
+                {!isTradeIn && qtyToSell > 1 && hasValidDeal && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Equivale a{" "}
+                    <span className="font-semibold text-sky-300">
+                      {formatMoney(unitSalePreview, item.currency)} c/u
+                    </span>
+                  </p>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* 1-Click Smart Profit-Split Rule when user has Business Capital + Personal accounts */}
+              {!splitCash && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {isPayingExtra
+                      ? "Cuenta desde donde pagas tu aumento"
+                      : "Cuenta donde entra el dinero"}
+                  </label>
+                  <select
+                    value={saleAccountId}
+                    required
+                    onChange={(e) => setSaleAccountId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                  >
+                    {matchingAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({formatMoney(acc.currentBalance, acc.currency)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 1-Click Smart Profit-Split Rule (normal sales with Business Capital + Personal account) */}
           {canSmartProfitSplit &&
             halfProfitBusiness > 0 &&
             halfProfitPersonal > 0 && (
@@ -545,22 +908,25 @@ export function SellItemModal({
               </div>
             )}
 
-          {/* Split Receipt Section (Efectivo + QR / Profit Split) */}
-          {matchingAccounts.length >= 2 && (
+          {/* Split Cash Section (works for BOTH normal sales AND permuta cash difference!) */}
+          {needsCashAccounts && matchingAccounts.length >= 2 && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Split className="h-4 w-4 text-sky-400" />
                   <div>
                     <p className="text-xs font-semibold text-white">
-                      Cobro dividido (ej. Efectivo + QR o reparto a negocio)
+                      {isPayingExtra
+                        ? "¿Pagas tu aumento con 2 cuentas? (Efectivo + QR)"
+                        : "¿Te pagaron mitad Efectivo y mitad QR? (2 cuentas)"}
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      Ingresa el dinero en 2 o más cuentas de la misma moneda.
+                      Divide el monto en dinero entre 2 o más cuentas en{" "}
+                      {item.currency === "USD" ? "USD" : "Bs"}.
                     </p>
                   </div>
                 </div>
-                {splitSale ? (
+                {splitCash ? (
                   <button
                     type="button"
                     onClick={disableSplit}
@@ -575,14 +941,14 @@ export function SellItemModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
                   >
                     <Split className="h-3.5 w-3.5" />
-                    Dividir cobro
+                    {isPayingExtra ? "Dividir pago" : "Dividir cobro"}
                   </button>
                 )}
               </div>
 
-              {splitSale && (
+              {splitCash && (
                 <div className="mt-3 space-y-2.5 border-t border-slate-800 pt-3">
-                  {saleSplits.map((row, idx) => (
+                  {cashSplits.map((row, idx) => (
                     <div
                       key={row.id}
                       className="grid items-center gap-2 sm:grid-cols-12"
@@ -611,12 +977,12 @@ export function SellItemModal({
                         onChange={(e) =>
                           updateSplitRow(row.id, "amount", e.target.value)
                         }
-                        placeholder={idx === 0 ? "Ej. 1000.00" : "Ej. 550.00"}
+                        placeholder={idx === 0 ? "Ej. 700.00" : "Ej. 650.00"}
                         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-emerald-500 sm:col-span-3"
                       />
 
                       <div className="flex items-center justify-end gap-1 sm:col-span-3">
-                        {hasValidSale && !splitMatches && (
+                        {cashMovingAmount > 0 && !splitMatches && (
                           <button
                             type="button"
                             onClick={() => fillRemainderIntoRow(row.id)}
@@ -625,7 +991,7 @@ export function SellItemModal({
                             Resto
                           </button>
                         )}
-                        {saleSplits.length > 2 && (
+                        {cashSplits.length > 2 && (
                           <button
                             type="button"
                             onClick={() => removeSplitRow(row.id)}
@@ -639,7 +1005,7 @@ export function SellItemModal({
                   ))}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                    {saleSplits.length < matchingAccounts.length ? (
+                    {cashSplits.length < matchingAccounts.length ? (
                       <button
                         type="button"
                         onClick={addSplitRow}
@@ -652,7 +1018,7 @@ export function SellItemModal({
                       <span />
                     )}
 
-                    {hasValidSale && (
+                    {cashMovingAmount > 0 && (
                       <span
                         className={`inline-flex items-center gap-1 font-semibold ${
                           splitMatches
@@ -665,7 +1031,8 @@ export function SellItemModal({
                         {splitMatches ? (
                           <>
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Cuadra exacto ({formatMoney(splitSum, item.currency)})
+                            Cuadra exacto (
+                            {formatMoney(splitSum, item.currency)})
                           </>
                         ) : splitRemaining > 0 ? (
                           `Faltan asignar ${formatMoney(splitRemaining, item.currency)}`
@@ -689,7 +1056,7 @@ export function SellItemModal({
                 onChange={(e) => setIncludeDelivery(e.target.checked)}
                 className="h-4 w-4 accent-emerald-500"
               />
-              ¿Gastaste en pasajes o envío para entregar esta venta?
+              ¿Gastaste en pasajes o envío para entregar esta operación?
             </label>
 
             {includeDelivery && (
@@ -713,7 +1080,7 @@ export function SellItemModal({
                 <select
                   value={deliveryAccountId}
                   onChange={(e) => setDeliveryAccountId(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
                 >
                   {matchingAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -725,27 +1092,71 @@ export function SellItemModal({
             )}
           </div>
 
-          {/* Live profit preview */}
-          {hasValidSale && (
+          {/* Live profit & trade-in accounting preview */}
+          {hasValidDeal && (
             <div
-              className={`rounded-xl border p-4 ${
+              className={`space-y-1.5 rounded-xl border p-4 ${
                 projectedProfit >= 0
                   ? "border-emerald-500/40 bg-emerald-500/10"
                   : "border-rose-500/40 bg-rose-500/10"
               }`}
             >
+              {isTradeIn && (
+                <>
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>
+                      Entra a tu stock ({tradeInName.trim() || "Equipo recibido"}):
+                    </span>
+                    <span className="font-semibold text-violet-300">
+                      {formatMoney(safeTradeInVal, item.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>
+                      {tradeInCashMode === "RECEIVE"
+                        ? "Entra a tus cuentas (dinero real):"
+                        : tradeInCashMode === "PAY"
+                          ? "Sale de tus cuentas (tu aumento):"
+                          : "Movimiento en bancos / efectivo:"}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        tradeInCashMode === "RECEIVE"
+                          ? "text-emerald-300"
+                          : tradeInCashMode === "PAY"
+                            ? "text-amber-300"
+                            : "text-slate-300"
+                      }`}
+                    >
+                      {tradeInCashMode === "RECEIVE"
+                        ? `+${formatMoney(safeTradeCash, item.currency)}`
+                        : tradeInCashMode === "PAY"
+                          ? `-${formatMoney(safeTradeCash, item.currency)}`
+                          : formatMoney(0, item.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>Valor total realizado por &ldquo;{item.name}&rdquo;:</span>
+                    <span className="font-bold text-white">
+                      {formatMoney(effectiveSaleValue, item.currency)}
+                    </span>
+                  </div>
+                </>
+              )}
+
               <div className="flex items-center justify-between text-xs text-slate-300">
                 <span>
                   {isMultiUnit
                     ? `Costo asignado (${qtyToSell} unid.${safeDelivery > 0 ? " + entrega" : ""}):`
-                    : "Capital recuperado (Compra + Costos):"}
+                    : "Costo invertido (Compra + Costos):"}
                 </span>
                 <span>{formatMoney(finalCostForThisSale, item.currency)}</span>
               </div>
-              <div className="mt-2 flex items-center justify-between">
+
+              <div className="flex items-center justify-between border-t border-slate-800/60 pt-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
                   <TrendingUp className="h-4 w-4 text-emerald-400" />
-                  Ganancia neta de esta venta:
+                  Ganancia neta de esta operación:
                 </span>
                 <span
                   className={`text-lg font-bold ${
@@ -762,7 +1173,7 @@ export function SellItemModal({
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Fecha y hora de venta
+                Fecha y hora
               </label>
               <input
                 type="datetime-local"
@@ -774,21 +1185,21 @@ export function SellItemModal({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Comprador (opcional)
+                Cliente (opcional)
               </label>
               <input
                 type="text"
                 maxLength={100}
                 value={buyerName}
                 onChange={(e) => setBuyerName(e.target.value)}
-                placeholder="Ej. Carlos / Facebook"
+                placeholder="Ej. Carlos / Marketplace"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Nota de venta (opcional)
+                Nota (opcional)
               </label>
               <input
                 type="text"
@@ -817,14 +1228,20 @@ export function SellItemModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+              disabled={submitting || uploadingTradePhoto}
+              className={`rounded-lg px-5 py-2 text-sm font-semibold transition disabled:opacity-50 ${
+                isTradeIn
+                  ? "bg-violet-500 text-white preserve-white hover:bg-violet-400"
+                  : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+              }`}
             >
               {submitting
-                ? "Registrando venta..."
-                : isMultiUnit
-                  ? `Confirmar venta (${qtyToSell}x)`
-                  : "Confirmar venta"}
+                ? "Registrando..."
+                : isTradeIn
+                  ? "Confirmar permuta"
+                  : isMultiUnit
+                    ? `Confirmar venta (${qtyToSell}x)`
+                    : "Confirmar venta"}
             </button>
           </div>
         </form>

@@ -271,10 +271,11 @@ model ResaleItem {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user         UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
-  sales        ResaleSale[]
-  debts        Debt[]
+  user             UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions     Transaction[]
+  sales            ResaleSale[]  @relation("SoldResaleItem")
+  tradeInFromSales ResaleSale[]  @relation("TradeInResaleItem")
+  debts            Debt[]
 
   @@index([userId, status])
   @@map("resale_items")
@@ -289,8 +290,11 @@ model ResaleSale {
   deliveryCost          Decimal   @default(0) @map("delivery_cost") @db.Decimal(12, 2)
   allocatedCost         Decimal   @default(0) @map("allocated_cost") @db.Decimal(12, 2)
   netProfit             Decimal   @default(0) @map("net_profit") @db.Decimal(12, 2)
+  tradeInValue          Decimal   @default(0) @map("trade_in_value") @db.Decimal(12, 2)
+  cashPaidExtra         Decimal   @default(0) @map("cash_paid_extra") @db.Decimal(12, 2)
+  tradeInItemId         String?   @map("trade_in_item_id") @db.Uuid
   currency              Currency  @default(BOB)
-  saleAccountId         String    @map("sale_account_id") @db.Uuid
+  saleAccountId         String?   @map("sale_account_id") @db.Uuid
   saleTransactionId     String?   @map("sale_transaction_id") @db.Uuid
   deliveryTransactionId String?   @map("delivery_transaction_id") @db.Uuid
   buyerName             String?   @map("buyer_name")
@@ -299,15 +303,17 @@ model ResaleSale {
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user                UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resaleItem          ResaleItem   @relation(fields: [resaleItemId], references: [id], onDelete: Cascade)
-  saleAccount         Account      @relation(fields: [saleAccountId], references: [id], onDelete: Restrict)
+  user                UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resaleItem          ResaleItem    @relation("SoldResaleItem", fields: [resaleItemId], references: [id], onDelete: Cascade)
+  tradeInItem         ResaleItem?   @relation("TradeInResaleItem", fields: [tradeInItemId], references: [id], onDelete: SetNull)
+  saleAccount         Account?      @relation(fields: [saleAccountId], references: [id], onDelete: Restrict)
   saleTransaction     Transaction?  @relation("SaleTransaction", fields: [saleTransactionId], references: [id], onDelete: SetNull)
   deliveryTransaction Transaction?  @relation("DeliveryTransaction", fields: [deliveryTransactionId], references: [id], onDelete: SetNull)
   linkedTransactions  Transaction[] @relation("SaleLinkedTransactions")
 
   @@index([userId, saleDate(sort: Desc)])
   @@index([resaleItemId])
+  @@index([tradeInItemId])
   @@index([saleAccountId])
   @@index([saleTransactionId])
   @@index([deliveryTransactionId])

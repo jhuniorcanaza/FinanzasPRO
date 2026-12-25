@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Account,
   AccountType,
   Currency,
   Prisma,
@@ -44,6 +45,9 @@ const RESALE_ITEM_INCLUDE = {
     include: {
       saleAccount: {
         select: { id: true, name: true, currency: true, color: true },
+      },
+      tradeInItem: {
+        select: { id: true, name: true, status: true, purchasePrice: true },
       },
     },
     orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }],
@@ -123,6 +127,11 @@ export class ResaleService {
         const sDeliv = toNumber(s.deliveryCost);
         const sAlloc = toNumber(s.allocatedCost);
         const sProfit = toNumber(s.netProfit);
+        const sTradeInVal = toNumber(s.tradeInValue);
+        const sCashPaidExtra = toNumber(s.cashPaidExtra);
+        const sCashReceived = round2(
+          Math.max(0, sPrice - sTradeInVal + sCashPaidExtra),
+        );
         const sCostBasis = round2(sAlloc + sDeliv);
 
         const matchingSaleTxs = item.transactions.filter(
@@ -139,14 +148,16 @@ export class ResaleService {
                 color: tx.account.color,
                 amount: toNumber(tx.amount),
               }))
-            : [
-                {
-                  accountId: s.saleAccount.id,
-                  accountName: s.saleAccount.name,
-                  color: s.saleAccount.color,
-                  amount: sPrice,
-                },
-              ];
+            : sCashReceived > 0 && s.saleAccount
+              ? [
+                  {
+                    accountId: s.saleAccount.id,
+                    accountName: s.saleAccount.name,
+                    color: s.saleAccount.color,
+                    amount: sCashReceived,
+                  },
+                ]
+              : [];
 
         return {
           id: s.id,
@@ -156,6 +167,18 @@ export class ResaleService {
           deliveryCost: sDeliv,
           allocatedCost: sAlloc,
           netProfit: sProfit,
+          tradeInValue: sTradeInVal,
+          cashPaidExtra: sCashPaidExtra,
+          cashReceived: sCashReceived,
+          isTradeIn: sTradeInVal > 0 || Boolean(s.tradeInItemId),
+          tradeInItem: s.tradeInItem
+            ? {
+                id: s.tradeInItem.id,
+                name: s.tradeInItem.name,
+                status: s.tradeInItem.status,
+                value: toNumber(s.tradeInItem.purchasePrice),
+              }
+            : null,
           roiPercent:
             sCostBasis > 0
               ? Number(((sProfit / sCostBasis) * 100).toFixed(1))
@@ -375,12 +398,29 @@ export class ResaleService {
       txByItem.set(tx.resaleItemId, list);
     }
 
+    const itemSummaryMap = new Map(
+      rawItems.map((i) => [
+        i.id,
+        {
+          id: i.id,
+          name: i.name,
+          status: i.status,
+          purchasePrice: i.purchasePrice,
+        },
+      ]),
+    );
+
     const salesByItem = new Map<string, FullResaleItem['sales']>();
     for (const sale of rawSales) {
       const list = salesByItem.get(sale.resaleItemId) ?? [];
       list.push({
         ...sale,
-        saleAccount: accountMap.get(sale.saleAccountId) ?? fallbackAccount,
+        saleAccount: sale.saleAccountId
+          ? (accountMap.get(sale.saleAccountId) ?? fallbackAccount)
+          : null,
+        tradeInItem: sale.tradeInItemId
+          ? (itemSummaryMap.get(sale.tradeInItemId) ?? null)
+          : null,
       });
       salesByItem.set(sale.resaleItemId, list);
     }
@@ -937,44 +977,114 @@ export class ResaleService {
   }
 
   async sell(userId: string, itemId: string, dto: SellResaleItemDto) {
-    const salePrice = new Prisma.Decimal(dto.salePrice);
     const saleDate = dto.saleDate ? new Date(dto.saleDate) : new Date();
+    const hasTradeIn = Boolean(dto.tradeIn);
+    const tradeInValue = hasTradeIn
+      ? new Prisma.Decimal(dto.tradeIn!.value)
+      : new Prisma.Decimal(0);
 
-    // Normalize single vs. split sale receipts
-    const saleSplits: Array<{ accountId: string; amount: Prisma.Decimal }> = [];
-    if (dto.paymentSplits && dto.paymentSplits.length > 0) {
-      const merged = new Map<string, Prisma.Decimal>();
-      for (const s of dto.paymentSplits) {
-        const dec = new Prisma.Decimal(s.amount);
-        const prev = merged.get(s.accountId) ?? new Prisma.Decimal(0);
-        merged.set(s.accountId, prev.add(dec));
+    let salePrice = new Prisma.Decimal(dto.salePrice);
+    let cashReceived = salePrice;
+    let cashPaidExtra = new Prisma.Decimal(0);
+
+    if (hasTradeIn) {
+      const mode =
+        dto.tradeInCashMode ??
+        (dto.cashPaidExtra && dto.cashPaidExtra > 0
+          ? 'PAY'
+          : salePrice.gt(tradeInValue)
+            ? 'RECEIVE'
+            : 'EVEN');
+
+      if (mode === 'RECEIVE') {
+        cashReceived = salePrice.sub(tradeInValue);
+        if (cashReceived.lte(0)) {
+          throw new BadRequestException(
+            'Cuando el cliente aumenta dinero, el total de la venta debe ser mayor al valor del equipo recibido.',
+          );
+        }
+        cashPaidExtra = new Prisma.Decimal(0);
+      } else if (mode === 'EVEN') {
+        salePrice = tradeInValue;
+        cashReceived = new Prisma.Decimal(0);
+        cashPaidExtra = new Prisma.Decimal(0);
+      } else {
+        // PAY: tú aumentas dinero por un equipo superior
+        if (!dto.cashPaidExtra || dto.cashPaidExtra <= 0) {
+          throw new BadRequestException(
+            'Indica cuánto dinero aumentas de tu bolsillo en esta permuta.',
+          );
+        }
+        cashPaidExtra = new Prisma.Decimal(dto.cashPaidExtra);
+        const impliedSalePrice = tradeInValue.sub(cashPaidExtra);
+        if (impliedSalePrice.lte(0)) {
+          throw new BadRequestException(
+            'El valor del equipo que recibes debe ser mayor al dinero que aumentas (para que tu equipo entregado tenga valor positivo).',
+          );
+        }
+        salePrice = impliedSalePrice;
+        cashReceived = new Prisma.Decimal(0);
       }
-      let splitSum = new Prisma.Decimal(0);
-      for (const [accountId, amount] of merged.entries()) {
-        saleSplits.push({ accountId, amount });
-        splitSum = splitSum.add(amount);
-      }
-      if (splitSum.sub(salePrice).abs().gt(new Prisma.Decimal('0.01'))) {
-        throw new BadRequestException(
-          `La suma del cobro dividido (${toNumber(splitSum)}) debe coincidir con el precio de venta (${toNumber(salePrice)}).`,
-        );
-      }
-      saleSplits.sort((a, b) => Number(b.amount.sub(a.amount)));
-    } else {
-      if (!dto.saleAccountId) {
-        throw new BadRequestException(
-          'Selecciona la cuenta donde entró el pago.',
-        );
-      }
-      saleSplits.push({ accountId: dto.saleAccountId, amount: salePrice });
     }
 
-    const primarySaleAccountId = saleSplits[0].accountId;
+    // Helper to merge & validate split rows against an expected total
+    const normalizeSplits = (
+      splitsInput: Array<{ accountId: string; amount: number }> | undefined,
+      singleAccountId: string | undefined,
+      expectedTotal: Prisma.Decimal,
+      missingMsg: string,
+      mismatchLabel: string,
+    ): Array<{ accountId: string; amount: Prisma.Decimal }> => {
+      if (expectedTotal.lte(0)) return [];
+      const result: Array<{ accountId: string; amount: Prisma.Decimal }> = [];
+      if (splitsInput && splitsInput.length > 0) {
+        const merged = new Map<string, Prisma.Decimal>();
+        for (const s of splitsInput) {
+          const dec = new Prisma.Decimal(s.amount);
+          const prev = merged.get(s.accountId) ?? new Prisma.Decimal(0);
+          merged.set(s.accountId, prev.add(dec));
+        }
+        let splitSum = new Prisma.Decimal(0);
+        for (const [accountId, amount] of merged.entries()) {
+          result.push({ accountId, amount });
+          splitSum = splitSum.add(amount);
+        }
+        if (splitSum.sub(expectedTotal).abs().gt(new Prisma.Decimal('0.01'))) {
+          throw new BadRequestException(
+            `La suma de ${mismatchLabel} (${toNumber(splitSum)}) debe coincidir con el monto en dinero (${toNumber(expectedTotal)}).`,
+          );
+        }
+        result.sort((a, b) => Number(b.amount.sub(a.amount)));
+        return result;
+      }
+      if (!singleAccountId) {
+        throw new BadRequestException(missingMsg);
+      }
+      return [{ accountId: singleAccountId, amount: expectedTotal }];
+    };
+
+    const saleSplits = normalizeSplits(
+      dto.paymentSplits,
+      dto.saleAccountId,
+      cashReceived,
+      'Selecciona la cuenta donde entró el dinero.',
+      'el cobro dividido',
+    );
+    const cashPaidSplits = normalizeSplits(
+      dto.cashPaidSplits,
+      dto.cashPaidAccountId,
+      cashPaidExtra,
+      'Selecciona la cuenta desde donde pagas tu aumento en la permuta.',
+      'tu aumento dividido',
+    );
+
+    const primarySaleAccountId = saleSplits[0]?.accountId ?? null;
 
     return this.prisma.$transaction(async (tx) => {
       const neededAccIds = Array.from(
         new Set([
           ...saleSplits.map((s) => s.accountId),
+          ...cashPaidSplits.map((s) => s.accountId),
           ...(dto.deliveryCost ? [dto.deliveryCost.accountId] : []),
         ]),
       );
@@ -988,9 +1098,11 @@ export class ResaleService {
             },
           },
         }),
-        tx.account.findMany({
-          where: { userId, id: { in: neededAccIds } },
-        }),
+        neededAccIds.length > 0
+          ? tx.account.findMany({
+              where: { userId, id: { in: neededAccIds } },
+            })
+          : Promise.resolve<Account[]>([]),
       ]);
 
       if (!item) {
@@ -1018,46 +1130,27 @@ export class ResaleService {
         );
       }
 
-      // Validate all sale split accounts
-      for (const split of saleSplits) {
-        const saleAccount = accMap.get(split.accountId);
-        if (!saleAccount) {
-          throw new NotFoundException(
-            'Una de las cuentas donde entra el pago no existe.',
+      // Validate all accounts used (receive, pay extra, delivery)
+      for (const accId of neededAccIds) {
+        const acc = accMap.get(accId);
+        if (!acc) {
+          throw new NotFoundException('Una de las cuentas seleccionadas no existe.');
+        }
+        if (acc.isArchived) {
+          throw new BadRequestException(
+            `No puedes operar con la cuenta archivada "${acc.name}".`,
           );
         }
-        if (saleAccount.isArchived) {
+        if (acc.currency !== item.currency) {
           throw new BadRequestException(
-            `No puedes cobrar en la cuenta archivada "${saleAccount.name}".`,
-          );
-        }
-        if (saleAccount.currency !== item.currency) {
-          throw new BadRequestException(
-            `El producto está en ${item.currency}, pero "${saleAccount.name}" está en ${saleAccount.currency}. Usa cuentas de la misma moneda.`,
+            `El producto está en ${item.currency}, pero "${acc.name}" está en ${acc.currency}. Usa cuentas de la misma moneda.`,
           );
         }
       }
 
-      let deliveryAmount = new Prisma.Decimal(0);
-      if (dto.deliveryCost) {
-        deliveryAmount = new Prisma.Decimal(dto.deliveryCost.amount);
-        const deliveryAcc = accMap.get(dto.deliveryCost.accountId);
-        if (!deliveryAcc) {
-          throw new NotFoundException(
-            'La cuenta del gasto de entrega no existe.',
-          );
-        }
-        if (deliveryAcc.isArchived) {
-          throw new BadRequestException(
-            'La cuenta del gasto de entrega está archivada.',
-          );
-        }
-        if (deliveryAcc.currency !== item.currency) {
-          throw new BadRequestException(
-            `La cuenta del gasto de entrega debe estar en ${item.currency}.`,
-          );
-        }
-      }
+      const deliveryAmount = dto.deliveryCost
+        ? new Prisma.Decimal(dto.deliveryCost.amount)
+        : new Prisma.Decimal(0);
 
       // Compute single atomic net balance delta per account
       const netDeltaByAccount = new Map<string, Prisma.Decimal>();
@@ -1065,6 +1158,11 @@ export class ResaleService {
         const prev =
           netDeltaByAccount.get(split.accountId) ?? new Prisma.Decimal(0);
         netDeltaByAccount.set(split.accountId, prev.add(split.amount));
+      }
+      for (const split of cashPaidSplits) {
+        const prev =
+          netDeltaByAccount.get(split.accountId) ?? new Prisma.Decimal(0);
+        netDeltaByAccount.set(split.accountId, prev.sub(split.amount));
       }
       if (dto.deliveryCost && deliveryAmount.gt(0)) {
         const prev =
@@ -1082,7 +1180,7 @@ export class ResaleService {
           const projected = acc.currentBalance.add(netDelta);
           if (acc.type !== AccountType.CREDIT_CARD && projected.lt(0)) {
             throw new BadRequestException(
-              `Saldo insuficiente en "${acc.name}" para cubrir el costo de entrega.`,
+              `Saldo insuficiente en "${acc.name}". Necesitas ${toNumber(netDelta.abs())} ${acc.currency} y tienes ${toNumber(acc.currentBalance)} ${acc.currency}.`,
             );
           }
         }
@@ -1137,7 +1235,40 @@ export class ResaleService {
         });
       }
 
-      // Create ResaleSale first so every split RESALE_SALE transaction links via resaleSaleId
+      // If trade-in included, create the received product directly into stock!
+      let createdTradeInItem: { id: string; name: string } | null = null;
+      if (hasTradeIn && dto.tradeIn) {
+        const tradeInCleanName = dto.tradeIn.name.trim();
+        const tradeInNotes = [
+          dto.tradeIn.notes?.trim() || null,
+          dto.buyerName?.trim()
+            ? `Permuta con ${dto.buyerName.trim()}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        const created = await tx.resaleItem.create({
+          data: {
+            userId,
+            name: tradeInCleanName,
+            source: `Permuta por ${item.name}`,
+            status: dto.tradeIn.status ?? ResaleStatus.IN_STOCK,
+            currency: item.currency,
+            quantity: dto.tradeIn.quantity ?? 1,
+            soldQuantity: 0,
+            purchasePrice: tradeInValue,
+            purchaseDate: saleDate,
+            extraCostsTotal: new Prisma.Decimal(0),
+            imageUrl: dto.tradeIn.imageUrl?.trim() || null,
+            notes: tradeInNotes || 'Recibido en parte de pago (permuta)',
+          },
+          select: { id: true, name: true },
+        });
+        createdTradeInItem = created;
+      }
+
+      // Create ResaleSale linking both original item & tradeInItem (if any)
       const createdSale = await tx.resaleSale.create({
         data: {
           userId,
@@ -1147,6 +1278,9 @@ export class ResaleService {
           deliveryCost: deliveryAmount,
           allocatedCost: new Prisma.Decimal(allocatedCost),
           netProfit: new Prisma.Decimal(netProfit),
+          tradeInValue,
+          cashPaidExtra,
+          tradeInItemId: createdTradeInItem?.id ?? null,
           currency: item.currency,
           saleAccountId: primarySaleAccountId,
           saleTransactionId: null,
@@ -1159,6 +1293,9 @@ export class ResaleService {
 
       const isSplitSale = saleSplits.length > 1;
       const baseNoteParts = [
+        createdTradeInItem
+          ? `Permuta + equipo recibido: ${createdTradeInItem.name} (${toNumber(tradeInValue)} ${item.currency === Currency.USD ? 'USD' : 'Bs'})`
+          : null,
         isSplitSale ? `Cobro dividido (${saleSplits.length} cuentas)` : null,
         dto.buyerName?.trim() ? `Comprador: ${dto.buyerName.trim()}` : null,
         dto.notes?.trim() || null,
@@ -1177,7 +1314,9 @@ export class ResaleService {
             accountId: split.accountId,
             resaleItemId: item.id,
             resaleSaleId: createdSale.id,
-            description: `Venta: ${item.name}${qtyTag}`,
+            description: createdTradeInItem
+              ? `Permuta (dinero recibido): ${item.name}${qtyTag}`
+              : `Venta: ${item.name}${qtyTag}`,
             notes: baseNoteParts.join(' · ') || null,
             date: saleDate,
           },
@@ -1190,6 +1329,37 @@ export class ResaleService {
           where: { id: createdSale.id },
           data: { saleTransactionId: primarySaleTxId },
         });
+      }
+
+      // If reverse trade-in (you paid extra cash out of pocket), record RESALE_PURCHASE on the received item
+      if (createdTradeInItem && cashPaidSplits.length > 0) {
+        const paidNote = [
+          cashPaidSplits.length > 1
+            ? `Aumento dividido (${cashPaidSplits.length} cuentas)`
+            : null,
+          dto.buyerName?.trim() ? `Con: ${dto.buyerName.trim()}` : null,
+          dto.notes?.trim() || null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        for (const split of cashPaidSplits) {
+          await tx.transaction.create({
+            data: {
+              userId,
+              type: TransactionType.RESALE_PURCHASE,
+              scope: TransactionScope.RESALE,
+              amount: split.amount,
+              currency: item.currency,
+              accountId: split.accountId,
+              resaleItemId: createdTradeInItem.id,
+              resaleSaleId: createdSale.id,
+              description: `Aumento permuta: ${createdTradeInItem.name} (por ${item.name})`,
+              notes: paidNote || null,
+              date: saleDate,
+            },
+          });
+        }
       }
 
       const recalculated = await this.recalculateLotFinancials(tx, item.id);
@@ -1213,11 +1383,42 @@ export class ResaleService {
         throw new NotFoundException('Registro de venta no encontrado.');
       }
 
-      // Fetch ALL sale receipt transactions linked to this sale (single or split)
+      // If this sale included a trade-in item, verify it hasn't been sold yet!
+      let tradeInItemToRemove: {
+        id: string;
+        name: string;
+        transactions: Array<{
+          id: string;
+          type: TransactionType;
+          accountId: string;
+          amount: Prisma.Decimal;
+        }>;
+      } | null = null;
+
+      if (sale.tradeInItemId) {
+        const ti = await tx.resaleItem.findFirst({
+          where: { id: sale.tradeInItemId, userId },
+          include: {
+            sales: { select: { id: true } },
+            transactions: {
+              select: { id: true, type: true, accountId: true, amount: true },
+            },
+          },
+        });
+        if (ti) {
+          if (ti.soldQuantity > 0 || ti.sales.length > 0) {
+            throw new BadRequestException(
+              `No puedes revertir esta permuta porque el producto recibido ("${ti.name}") ya tiene ventas registradas. Revierte primero la venta de "${ti.name}".`,
+            );
+          }
+          tradeInItemToRemove = ti;
+        }
+      }
+
+      // Fetch ALL transactions linked to this sale (single/split RESALE_SALE + any reverse trade-in RESALE_PURCHASE)
       const linkedSaleTxs = await tx.transaction.findMany({
         where: {
           userId,
-          type: TransactionType.RESALE_SALE,
           OR: [
             { resaleSaleId: sale.id },
             ...(sale.saleTransactionId ? [{ id: sale.saleTransactionId }] : []),
@@ -1225,12 +1426,33 @@ export class ResaleService {
         },
       });
 
+      const txIdsToDelete = new Set<string>(linkedSaleTxs.map((t) => t.id));
+
       // Calculate exact net account deltas before mutating
       const deltaByAccount = new Map<string, Prisma.Decimal>();
 
-      for (const saleTx of linkedSaleTxs) {
-        const prev = deltaByAccount.get(saleTx.accountId) ?? new Prisma.Decimal(0);
-        deltaByAccount.set(saleTx.accountId, prev.sub(saleTx.amount));
+      for (const linkedTx of linkedSaleTxs) {
+        const prev = deltaByAccount.get(linkedTx.accountId) ?? new Prisma.Decimal(0);
+        if (linkedTx.type === TransactionType.RESALE_SALE) {
+          deltaByAccount.set(linkedTx.accountId, prev.sub(linkedTx.amount));
+        } else {
+          // RESALE_PURCHASE (cashPaidExtra in reverse trade-in) -> refund back to account
+          deltaByAccount.set(linkedTx.accountId, prev.add(linkedTx.amount));
+        }
+      }
+
+      // Also reverse any extra costs added later to the trade-in item before deleting it
+      if (tradeInItemToRemove) {
+        for (const tiTx of tradeInItemToRemove.transactions) {
+          if (txIdsToDelete.has(tiTx.id)) continue;
+          txIdsToDelete.add(tiTx.id);
+          const prev = deltaByAccount.get(tiTx.accountId) ?? new Prisma.Decimal(0);
+          if (tiTx.type === TransactionType.RESALE_SALE) {
+            deltaByAccount.set(tiTx.accountId, prev.sub(tiTx.amount));
+          } else {
+            deltaByAccount.set(tiTx.accountId, prev.add(tiTx.amount));
+          }
+        }
       }
 
       let deliveryTxToDelete: { id: string; amount: Prisma.Decimal } | null = null;
@@ -1240,8 +1462,11 @@ export class ResaleService {
         });
         if (delivTx) {
           deliveryTxToDelete = { id: delivTx.id, amount: delivTx.amount };
-          const prev = deltaByAccount.get(delivTx.accountId) ?? new Prisma.Decimal(0);
-          deltaByAccount.set(delivTx.accountId, prev.add(delivTx.amount));
+          if (!txIdsToDelete.has(delivTx.id)) {
+            const prev =
+              deltaByAccount.get(delivTx.accountId) ?? new Prisma.Decimal(0);
+            deltaByAccount.set(delivTx.accountId, prev.add(delivTx.amount));
+          }
         }
       }
 
@@ -1261,13 +1486,19 @@ export class ResaleService {
         });
       }
 
-      // Delete the ResaleSale first, then ALL linked sale & delivery transactions
+      // Delete the ResaleSale first, then ALL linked transactions & trade-in stock item
       await tx.resaleSale.delete({ where: { id: sale.id } });
 
-      if (linkedSaleTxs.length > 0) {
+      if (txIdsToDelete.size > 0) {
         await tx.transaction.deleteMany({
-          where: { id: { in: linkedSaleTxs.map((t) => t.id) }, userId },
+          where: { id: { in: Array.from(txIdsToDelete) }, userId },
         });
+      }
+
+      if (tradeInItemToRemove) {
+        await tx.resaleItem
+          .delete({ where: { id: tradeInItemToRemove.id } })
+          .catch(() => {});
       }
 
       if (deliveryTxToDelete) {
@@ -1362,10 +1593,31 @@ export class ResaleService {
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.resaleItem.findFirst({
         where: { id: itemId, userId },
-        include: { transactions: true },
+        include: {
+          transactions: true,
+          sales: { select: { id: true, tradeInItemId: true } },
+        },
       });
       if (!item) {
         throw new NotFoundException('Producto no encontrado.');
+      }
+
+      // Guard 1: Block direct delete if this item was received via a trade-in still linked to a parent sale
+      const parentTradeInSale = await tx.resaleSale.findFirst({
+        where: { tradeInItemId: item.id, userId },
+        include: { resaleItem: { select: { name: true } } },
+      });
+      if (parentTradeInSale) {
+        throw new BadRequestException(
+          `Este producto ingresó por permuta al vender "${parentTradeInSale.resaleItem.name}". Si deseas anularlo sin descuadrar tus saldos, revierte esa venta desde la ficha de "${parentTradeInSale.resaleItem.name}".`,
+        );
+      }
+
+      // Guard 2: Block direct delete if this item has a sale with a trade-in item linked
+      if (item.sales.some((s) => Boolean(s.tradeInItemId))) {
+        throw new BadRequestException(
+          'Este producto tiene una permuta registrada. Revierte primero la venta desde "Ver ficha" para deshacer la permuta de forma segura.',
+        );
       }
 
       const deltaByAccount = new Map<string, Prisma.Decimal>();

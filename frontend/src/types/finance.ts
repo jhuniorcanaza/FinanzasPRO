@@ -294,6 +294,16 @@ export interface ResaleSaleItem {
   deliveryCost: number;
   allocatedCost: number;
   netProfit: number;
+  tradeInValue?: number;
+  cashPaidExtra?: number;
+  cashReceived?: number;
+  isTradeIn?: boolean;
+  tradeInItem?: {
+    id: string;
+    name: string;
+    status: ResaleStatus;
+    value: number;
+  } | null;
   roiPercent: number;
   currency: Currency;
   saleDate: string;
@@ -304,7 +314,7 @@ export interface ResaleSaleItem {
     name: string;
     currency: Currency;
     color: string;
-  };
+  } | null;
   paymentSplits?: ResalePaymentSplitItem[];
   saleTransactionId: string | null;
   deliveryTransactionId: string | null;
